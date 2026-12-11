@@ -38,7 +38,7 @@ export function plan(st) {
     const at = toMin(d.time) - (Number(n.before) || 0);
     const dose = d.dose != null && d.dose !== '' ? ` ${d.dose} j (±${d.range})` : '';
     out.push({ id: 'dose-' + d.id, at, title: `${d.label}: ${d.insulin}${dose}`,
-      body: d.kind === 'bazalni' ? 'Izmerite glikemiju pred spavanje i dajte bazalni insulin.' : 'Izmerite glikemiju i izračunajte dozu u aplikaciji TableData.' });
+      body: d.kind === 'bazalni' ? 'Izmerite glikemiju pred spavanje i dajte bazalni insulin.' : 'Izmerite glikemiju i izračunajte dozu u aplikaciji Beta.' });
     if (n.postMeal && d.kind !== 'bazalni' && d.kind !== 'srednje') {
       out.push({ id: 'post-' + d.id, at: toMin(d.time) + (Number(n.postMealAfter) || 120), title: `Glikemija posle obroka (${(d.meal || d.label).toLowerCase()})`, body: 'Vreme je za merenje 1,5 – 2 h posle obroka.' });
     }
@@ -63,7 +63,8 @@ export function tick() {
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const t = S.today();
   const f = fired();
-  if (st.settings.notify.enabled) {
+  // podsetnike za doze šalje server (push) kad je uključen — bez duplih
+  if (st.settings.notify.enabled && !localStorage.getItem('beta.push')) {
     for (const r of plan(st)) {
       const key = `${t}:${r.id}`;
       // okida se u prozoru od 15 minuta posle zakazanog vremena (ako je aplikacija bila uspavana)
@@ -107,12 +108,12 @@ export function ics(st) {
       `DTEND:${start}T${S.pad(eh)}${S.pad(em)}00`,
       'RRULE:FREQ=DAILY',
       `SUMMARY:${icsText(r.title)}`,
-      `DESCRIPTION:${icsText(r.body + ' (TableData)')}`,
+      `DESCRIPTION:${icsText(r.body + ' (Beta)')}`,
       'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(r.title)}`, `TRIGGER:-PT${alarmBefore}M`, 'END:VALARM',
       'END:VEVENT',
     ].join('\r\n'));
   }
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//TableData//SR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
-    'X-WR-CALNAME:TableData — terapija', ...ev, 'END:VCALENDAR'].join('\r\n');
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Beta//SR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'X-WR-CALNAME:Beta — terapija', ...ev, 'END:VCALENDAR'].join('\r\n');
 }
 function icsText(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n'); }

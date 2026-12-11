@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1a44"/><stop offset=".52" stop-color="#1546c8"/><stop offset="1" stop-color="#13b6e8"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".25" cy=".16" r=".8">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".30"/><stop offset=".55" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="arc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#67e8f9"/><stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d6e6ff"/>
+    </linearGradient>
+    <linearGradient id="beta" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1546c8"/><stop offset="1" stop-color="#0b2a7a"/>
+    </linearGradient>
+    <filter id="sh" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#04103a" flood-opacity=".5"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+      <rect width="512" height="512" rx="116" fill="url(#glow)"/>
+      <path d="M0 360 C 120 320 200 420 320 380 S 470 330 512 350 L512 512 L0 512 Z" fill="#ffffff" opacity=".05"/>
+  <g transform="translate(256 256) scale(1.0) translate(-256 -256)">
+    
+      <circle cx="256" cy="262" r="192" fill="none" stroke="#ffffff" stroke-opacity=".13" stroke-width="16"/>
+      <circle cx="256" cy="262" r="192" fill="none" stroke="url(#arc)" stroke-width="16" stroke-linecap="round"
+              stroke-dasharray="844.5 1206.4" transform="rotate(-90 256 262)"/>
+      <circle cx="73.4" cy="321.3" r="15" fill="#ffffff"/>
+      <circle cx="73.4" cy="321.3" r="7" fill="#22d3ee"/>
+    <path filter="url(#sh)" fill="url(#drop)" d="M256 112 C 256 112 368 232 368 306 A 112 112 0 0 1 144 306 C 144 232 256 112 256 112 Z"/>
+    <text x="258" y="372" text-anchor="middle" font-family="'Segoe UI Variable Display','Segoe UI',Arial,sans-serif" font-weight="700" font-size="176" fill="url(#beta)">β</text>
+  </g>
+</svg>

@@ -1,5 +1,5 @@
 // Keš za rad bez interneta. Kod svake izmene aplikacije povećaj verziju.
-var CACHE = 'tabledata-v2';
+var CACHE = 'beta-v3';
 var ASSETS = [
   './',
   'index.html',
@@ -13,6 +13,10 @@ var ASSETS = [
   'js/guide.js',
   'js/charts.js',
   'js/notify.js',
+  'js/config.js',
+  'js/cloud.js',
+  'js/family.js',
+  'lib/supabase.js',
   'manifest.webmanifest',
   'icons/icon-192.png',
   'icons/icon-512.png',
@@ -49,19 +53,33 @@ self.addEventListener('fetch', function (e) {
   }).then(function (res) { return res || new Response('', { status: 504 }); }));
 });
 
-// Dodir na obaveštenje otvara aplikaciju
+// Dodir na obaveštenje otvara aplikaciju (i odgovarajući unos)
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
-  var url = (e.notification.data && e.notification.data.url) || './';
+  var url = new URL((e.notification.data && e.notification.data.url) || './#/danas', self.registration.scope).href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
-    for (var i = 0; i < list.length; i++) { if ('focus' in list[i]) return list[i].focus(); }
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if ('focus' in c) { return (c.navigate ? c.navigate(url).catch(function () { return c; }) : Promise.resolve(c)).then(function (w) { return (w || c).focus(); }); }
+    }
     return self.clients.openWindow(url);
   }));
 });
 
-// Spremno za push sa servera (ako se kasnije doda)
+// Push sa servera (alarmi, podsetnici, poruke porodice)
 self.addEventListener('push', function (e) {
   var d = {};
-  try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: 'TableData', body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'TableData', { body: d.body || '', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', tag: d.tag, data: { url: './#/danas' } }));
+  try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: 'Beta', body: e.data ? e.data.text() : '' }; }
+  var urgent = d.kind === 'alarm' || d.kind === 'missed' || d.kind === 'nudge';
+  e.waitUntil(self.registration.showNotification(d.title || 'Beta', {
+    body: d.body || '',
+    icon: 'icons/icon-192.png',
+    badge: 'icons/badge-96.png',
+    tag: d.tag || undefined,
+    renotify: !!d.tag,
+    requireInteraction: d.kind === 'alarm',
+    vibrate: urgent ? [220, 120, 220, 120, 320] : [140],
+    timestamp: d.at || Date.now(),
+    data: { url: d.url || './#/danas' }
+  }));
 });

@@ -1,9 +1,10 @@
-// Čuvanje podataka: sve ostaje na telefonu (localStorage), rezervna kopija u fajl.
+// Čuvanje podataka: telefon (localStorage) + rezervna kopija u fajl; sa nalogom i server (cloud.js).
 import { DEFAULT_DOSES, SLOTS } from './guide.js';
 import { num } from './calc.js';
 
-const KEY = 'tabledata.v1';
-export const APP = 'TableData';
+const KEY = 'tabledata.v1'; // naziv ključa ostaje zbog postojećih podataka
+export const APP = 'Beta';
+const APPS = ['Beta', 'TableData'];
 
 export function defaults() {
   return {
@@ -99,17 +100,19 @@ export function setVal(date, group, key, value, extra = {}) {
   const empty = value === null || value === undefined || value === '';
   if (empty && !old) return;
   d[group][key] = { ...(old || {}), ...extra, v: empty ? null : value, u: Date.now() };
+  markDirty('days', date);
 }
 export function addExtra(date, item) {
   const d = day(date, true);
   const x = { id: uid(), u: Date.now(), ...item };
   d.extra.push(x);
+  markDirty('days', date);
   return x;
 }
 export function delExtra(date, id) {
   const d = day(date, true);
   const x = d.extra.find(e => e.id === id);
-  if (x) { x.del = 1; x.u = Date.now(); }
+  if (x) { x.del = 1; x.u = Date.now(); markDirty('days', date); }
 }
 export function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
@@ -117,6 +120,7 @@ export function weekVal(mon, key) { return state.weeks[mon] && state.weeks[mon][
 export function setWeekVal(mon, key, v) {
   state.weeks[mon] ||= {};
   state.weeks[mon][key] = { v: v === '' ? null : v, u: Date.now() };
+  markDirty('docs', 'weeks');
 }
 
 // Sva merenja glikemije (za grafikone/statistiku)
@@ -151,14 +155,14 @@ export async function exportFile(password) {
     const enc = await encrypt(JSON.stringify(snap.data), password);
     payload = { app: APP, format: 1, exported: snap.exported, enc: true, ...enc };
   } else payload = snap;
-  const name = `TableData-rezervna-kopija-${today()}${password ? '-sifrovano' : ''}.json`;
+  const name = `Beta-rezervna-kopija-${today()}${password ? '-sifrovano' : ''}.json`;
   return { name, text: JSON.stringify(payload) };
 }
 
 export async function parseBackup(text, password) {
   let obj;
   try { obj = JSON.parse(text); } catch (e) { throw new Error('Fajl nije ispravna rezervna kopija (JSON).'); }
-  if (!obj || obj.app !== APP) throw new Error('Ovo nije rezervna kopija aplikacije TableData.');
+  if (!obj || !APPS.includes(obj.app)) throw new Error('Ovo nije rezervna kopija aplikacije Beta.');
   if (obj.enc) {
     if (!password) { const e = new Error('Rezervna kopija je šifrovana — unesite lozinku.'); e.needPassword = true; throw e; }
     try { return upgrade(JSON.parse(await decrypt(obj, password))); }
@@ -167,34 +171,75 @@ export async function parseBackup(text, password) {
   return upgrade(obj.data);
 }
 
-// Spajanje: za svako polje pobeđuje novija izmena (u)
+// Spajanje jednog dana: za svako polje pobeđuje novija izmena (u). Menja cur, vraća broj izmena.
+export function mergeDay(cur, inc) {
+  let changed = 0;
+  if (!inc) return 0;
+  for (const g of ['bg', 'ins', 'uh', 'misc']) {
+    cur[g] ||= {};
+    for (const [k, e] of Object.entries(inc[g] || {})) {
+      if (!e) continue;
+      if (!cur[g][k] || (e.u || 0) > (cur[g][k].u || 0)) { cur[g][k] = e; changed++; }
+    }
+  }
+  cur.extra ||= [];
+  for (const x of inc.extra || []) {
+    const i = cur.extra.findIndex(y => y.id === x.id);
+    if (i < 0) { cur.extra.push(x); changed++; }
+    else if ((x.u || 0) > (cur.extra[i].u || 0)) { cur.extra[i] = x; changed++; }
+  }
+  return changed;
+}
+// Nedelje (težina, pritisak): isto pravilo po polju
+export function mergeWeeks(cur, inc) {
+  let changed = 0;
+  for (const [w, fields] of Object.entries(inc || {})) {
+    cur[w] ||= {};
+    for (const [k, e] of Object.entries(fields || {})) {
+      if (!cur[w][k] || (e.u || 0) > (cur[w][k].u || 0)) { cur[w][k] = e; changed++; }
+    }
+  }
+  return changed;
+}
+
 export function merge(incoming, mode = 'merge') {
-  if (mode === 'replace') { state = upgrade(incoming); save(); return { days: Object.keys(state.days).length }; }
+  if (mode === 'replace') {
+    state = upgrade(incoming);
+    Object.keys(state.days).forEach(d => markDirty('days', d));
+    ['therapy', 'weeks', 'foods', 'profile'].forEach(k => markDirty('docs', k));
+    save(); return { days: Object.keys(state.days).length };
+  }
   let changed = 0;
   for (const [date, inc] of Object.entries(incoming.days || {})) {
-    const cur = day(date, true);
-    for (const g of ['bg', 'ins', 'uh', 'misc']) {
-      for (const [k, e] of Object.entries(inc[g] || {})) {
-        if (!cur[g][k] || (e.u || 0) > (cur[g][k].u || 0)) { cur[g][k] = e; changed++; }
-      }
-    }
-    for (const x of inc.extra || []) {
-      const i = cur.extra.findIndex(y => y.id === x.id);
-      if (i < 0) { cur.extra.push(x); changed++; }
-      else if ((x.u || 0) > (cur.extra[i].u || 0)) { cur.extra[i] = x; changed++; }
-    }
+    const n = mergeDay(day(date, true), inc);
+    if (n) { changed += n; markDirty('days', date); }
   }
-  for (const [w, inc] of Object.entries(incoming.weeks || {})) {
-    state.weeks[w] ||= {};
-    for (const [k, e] of Object.entries(inc)) {
-      if (!state.weeks[w][k] || (e.u || 0) > (state.weeks[w][k].u || 0)) { state.weeks[w][k] = e; changed++; }
-    }
-  }
-  if ((incoming.therapy && incoming.therapy.u || 0) > (state.therapy.u || 0)) { state.therapy = incoming.therapy; changed++; }
-  if (incoming.profile && incoming.profile.name && !state.profile.name) state.profile.name = incoming.profile.name;
-  for (const f of incoming.foods || []) if (!state.foods.some(g => g.id === f.id)) { state.foods.push(f); changed++; }
+  const w = mergeWeeks(state.weeks, incoming.weeks);
+  if (w) { changed += w; markDirty('docs', 'weeks'); }
+  if ((incoming.therapy && incoming.therapy.u || 0) > (state.therapy.u || 0)) { state.therapy = incoming.therapy; changed++; markDirty('docs', 'therapy'); }
+  if (incoming.profile && incoming.profile.name && !state.profile.name) { state.profile.name = incoming.profile.name; markDirty('docs', 'profile'); }
+  for (const f of incoming.foods || []) if (!state.foods.some(g => g.id === f.id)) { state.foods.push(f); changed++; markDirty('docs', 'foods'); }
   save();
   return { changed };
+}
+
+// Šta još nije poslato na server (preživljava zatvaranje aplikacije)
+const DIRTY_KEY = 'beta.dirty';
+let dirty = (() => { try { const d = JSON.parse(localStorage.getItem(DIRTY_KEY)); if (d && d.days && d.docs) return d; } catch (e) {} return { days: {}, docs: {} }; })();
+export function markDirty(kind, key) { dirty[kind][key] = 1; try { localStorage.setItem(DIRTY_KEY, JSON.stringify(dirty)); } catch (e) {} }
+export function clean(kind, key) { delete dirty[kind][key]; try { localStorage.setItem(DIRTY_KEY, JSON.stringify(dirty)); } catch (e) {} }
+export function dirtyList(kind) { return Object.keys(dirty[kind]); }
+export function markAllDirty() {
+  Object.keys(state.days).forEach(d => markDirty('days', d));
+  ['therapy', 'weeks', 'foods', 'profile'].forEach(k => markDirty('docs', k));
+}
+// Prazan dnevnik na ovom uređaju (npr. član porodice koji samo prati) — podešavanja ostaju
+export function resetDiary() {
+  const d = defaults();
+  state.days = {}; state.weeks = {}; state.foods = []; state.therapy = d.therapy; state.timers = [];
+  state.profile.accepted = true;
+  dirty = { days: {}, docs: {} };
+  try { localStorage.setItem(DIRTY_KEY, JSON.stringify(dirty)); } catch (e) {}
 }
 
 // AES-256-GCM, ključ iz lozinke: PBKDF2-SHA256, 310 000 iteracija

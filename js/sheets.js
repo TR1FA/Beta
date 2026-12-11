@@ -4,6 +4,7 @@ import * as G from './guide.js';
 import * as C from './calc.js';
 import * as N from './notify.js';
 import { FOOD_CAT } from './icons.js';
+import * as cloud from './cloud.js';
 import { esc, icon, tile, foodTile, openSheet, toast, confirmBox, choiceBox, promptBox, shareFile, pickFile, longDate, shortDate, $, $$ } from './ui.js';
 
 const st = () => S.get();
@@ -58,7 +59,15 @@ const fmtIn = v => v === null || v === undefined || v === '' ? '' : String(v).re
 // =====================================================================
 // UNOS: glikemija + kalkulator doze + UH + dodatno
 // =====================================================================
+// Član porodice koji samo prati ne menja podatke
+function readOnly() {
+  if (cloud.canWrite()) return false;
+  toast(`Pregled — podatke unosi ${cloud.patient()}. Možeš da mu pošalješ podsetnik.`, { ms: 4000 });
+  return true;
+}
+
 export function openEntry({ date = S.today(), slot = null, time = null } = {}) {
+  if (readOnly()) return;
   const now = S.nowHM();
   const f = {
     date, time: time || (date === S.today() ? now : null),
@@ -323,6 +332,7 @@ export function openEntry({ date = S.today(), slot = null, time = null } = {}) {
 // VANREDNA DOZA (korekcija hiperglikemije van obroka, str. 24)
 // =====================================================================
 export function openExtra() {
+  if (readOnly()) return;
   const f = { date: S.today(), time: S.nowHM(), bg: null, dose: null, touched: false };
   const dz = st().therapy.doses.find(isBolus);
   const sh = openSheet({ title: 'Vanredna doza', full: true, foot: `<button class="btn primary block" data-save>${icon('check')} Sačuvaj</button>` });
@@ -377,6 +387,7 @@ export function openExtra() {
 // DAN: napomene, ketoni, dodatna merenja, vanredne doze
 // =====================================================================
 export function openDay(date) {
+  if (readOnly()) return;
   const sh = openSheet({ title: shortDate(date), full: false });
   function render() {
     const d = S.day(date);
@@ -508,6 +519,7 @@ export function openFoods({ items = [], onDone = null } = {}) {
       if (onDone) { const cid = 'c-' + S.uid(); sel.set(cid, { id: cid, n: `${name} ${C.fmtN(grams, 0)} g`, q: 1, uh, custom: true }); }
       if (!st().foods.some(f => f.name.toLowerCase() === name.toLowerCase())) {
         st().foods.push({ id: 'my-' + S.uid(), name, measure: '100 g', qty: '100 g', uh: per100, grams: 100, unit: 'g' });
+        S.markDirty('docs', 'foods');
         S.save();
       }
       toast(`${name}: ${C.fmtN(uh, 1)} g UH`);
@@ -542,7 +554,7 @@ export function openTherapy({ onboarding = false } = {}) {
   function render() {
     const tdd = C.schemeTotal(th);
     sh.setBody(`
-      ${onboarding ? `<section class="hero"><div class="row"><div><div class="eyebrow">TableData</div><h2 style="font-size:1.5rem;margin-top:6px">Dnevnik samokontrole</h2>
+      ${onboarding ? `<section class="hero"><div class="row"><div><div class="eyebrow">Beta</div><h2 style="font-size:1.5rem;margin-top:6px">Dnevnik samokontrole</h2>
         <p class="meta" style="margin:8px 0 0">Glikemija, insulin i ugljeni hidrati na jednom mestu — sa proračunom doze po vodiču i nedeljnom tabelom kao na papiru.</p></div></div></section>
         <div class="alert info">${icon('lock')}<div>Svi podaci ostaju samo na ovom telefonu. Rezervnu kopiju pravite vi (Više → Rezervna kopija).</div></div>` : ''}
       <section class="card stack">
@@ -580,7 +592,7 @@ export function openTherapy({ onboarding = false } = {}) {
         <div class="field"><span>Korak brizgalice</span><div class="seg" data-seg="step"><button data-v="1" class="${+th.step !== 0.5 ? 'on' : ''}">1 j</button><button data-v="0.5" class="${+th.step === 0.5 ? 'on' : ''}">0,5 j</button></div></div>
         <div class="setting"><div class="tx"><b>Ograniči predlog na opseg lekara</b><span>Predlog neće preći dozu + opseg (npr. 15 + 2 j). Niže doze zbog niske glikemije se ne podižu.</span></div><label class="toggle"><input type="checkbox" name="clamp" ${th.clamp !== false ? 'checked' : ''}><span></span></label></div>
       </section>
-      ${onboarding ? `<label class="alert warn" style="cursor:pointer"><input type="checkbox" name="accept" style="width:22px;height:22px;flex:none;margin:0"><div>Razumem da je TableData pomoć za vođenje dnevnika i računanje prema vodiču i šemi lekara, a da konačnu odluku o dozi donosimo mi, u dogovoru sa lekarom.</div></label>` : ''}
+      ${onboarding ? `<label class="alert warn" style="cursor:pointer"><input type="checkbox" name="accept" style="width:22px;height:22px;flex:none;margin:0"><div>Razumem da je Beta pomoć za vođenje dnevnika i računanje prema vodiču i šemi lekara, a da konačnu odluku o dozi donosimo mi, u dogovoru sa lekarom.</div></label>` : ''}
     `);
     sh.setFoot(`<button class="btn primary block" data-save>${icon('check')} ${onboarding ? 'Počni' : 'Sačuvaj'}</button>`);
     bind();
@@ -610,8 +622,10 @@ export function openTherapy({ onboarding = false } = {}) {
       $$('[data-i]', b).forEach(inp => { const d = th.doses[+inp.dataset.i]; d[inp.name] = ['dose', 'range'].includes(inp.name) ? C.num(inp.value) : inp.value; });
       if (th.doses.some(d => C.num(d.dose) === null)) { toast('Upišite sve doze iz šeme lekara.'); return; }
       if (onboarding && !b.querySelector('[name="accept"]').checked) { toast('Potvrdite napomenu na dnu.'); return; }
+      if (readOnly()) return;
       th.u = Date.now();
       st().therapy = th;
+      S.markDirty('docs', 'therapy'); S.markDirty('docs', 'profile');
       st().profile.name = prof.name.trim();
       if (onboarding) st().profile.accepted = true;
       S.save();
@@ -647,11 +661,11 @@ export function openNotify() {
       </section>
       <section class="card stack">
         <h2>Pouzdani podsetnici preko kalendara</h2>
-        <p class="small muted" style="margin:0">Telefon ne dozvoljava veb-aplikaciji da sama zakaže obaveštenje dok je zatvorena. Zato TableData pravi kalendar sa dnevnim alarmima za svaku dozu — telefon ih zvoni i kada aplikacija nije otvorena.</p>
+        <p class="small muted" style="margin:0">Bez porodičnog naloga Beta može da napravi kalendar sa dnevnim alarmima za svaku dozu — telefon ih zvoni i kada aplikacija nije otvorena.</p>
         <button class="btn primary block" data-ics>${icon('cal')} Dodaj podsetnike u kalendar (.ics)</button>
         <p class="tiny faint" style="margin:0">iPhone: otvorite preuzeti fajl → „Dodaj sve". Android: otvorite fajl u Google kalendaru. Ako promenite vremena u šemi, ponovo izvezite.</p>
       </section>
-      <div class="alert info">${icon('info')}<div class="small">Obaveštenja iz same aplikacije stižu dok je aplikacija otvorena ili nedavno korišćena. ${N.isIOS() ? 'Na iPhone-u (iOS 16.4+) rade samo kada je TableData dodata na početni ekran.' : 'Na Androidu instalirajte aplikaciju (meni → Instaliraj aplikaciju).'} Za stalne push poruke sa servera potreban je mali server — sledeći korak ako zatreba.</div></div>`);
+      <div class="alert info">${icon('info')}<div class="small">Obaveštenja iz same aplikacije stižu dok je aplikacija otvorena ili nedavno korišćena. ${N.isIOS() ? 'Na iPhone-u (iOS 16.4+) rade samo kada je Beta dodata na početni ekran.' : 'Na Androidu instalirajte aplikaciju (meni → Instaliraj aplikaciju).'} Prava push obaveštenja, i kad je aplikacija zatvorena, uključuju se u <b>Više → Porodica i nalog</b>.</div></div>`);
     const b = sh.body;
     b.querySelector('[name="enabled"]').onchange = async e => {
       if (e.target.checked) { try { await N.enable(); n.enabled = true; toast('Podsetnici uključeni.'); } catch (er) { e.target.checked = false; n.enabled = false; toast(er.message); } }
@@ -662,11 +676,11 @@ export function openNotify() {
     b.querySelector('[name="postMeal"]').onchange = e => { n.postMeal = e.target.checked; S.save(); render(); };
     const pm = b.querySelector('[name="postMealAfter"]'); if (pm) pm.onchange = e => { n.postMealAfter = +e.target.value; S.save(); render(); };
     b.querySelector('[data-test]').onclick = async () => {
-      try { if (N.permission() !== 'granted') await N.enable(); const ok = await N.show('TableData', 'Obaveštenja rade. 👍', 'test'); toast(ok ? 'Poslato.' : 'Nije uspelo.'); } catch (er) { toast(er.message); }
+      try { if (N.permission() !== 'granted') await N.enable(); const ok = await N.show('Beta', 'Obaveštenja rade. 👍', 'test'); toast(ok ? 'Poslato.' : 'Nije uspelo.'); } catch (er) { toast(er.message); }
     };
     b.querySelector('[data-ics]').onclick = async () => {
       if (st().therapy.doses.some(d => !d.time)) { toast('Upišite vremena u šemi terapije.'); return; }
-      await shareFile('TableData-podsetnici.ics', N.ics(st()), 'text/calendar');
+      await shareFile('Beta-podsetnici.ics', N.ics(st()), 'text/calendar');
     };
   }
   render();
@@ -737,6 +751,7 @@ export function openBackup() {
         if (!pw) return;
         try { data = await S.parseBackup(text, pw); } catch (e2) { toast(e2.message); return; }
       }
+      if (readOnly()) return;
       const n = Object.keys(data.days || {}).length;
       const how = await choiceBox('Kako da vratim?', `Kopija ima ${n} dana. <b>Spoji</b> zadržava i postojeće unose sa ovog telefona (preporučeno).`, [
         { v: 'merge', label: 'Spoji (preporučeno)', cls: 'primary' }, { v: 'replace', label: 'Zameni sve', cls: 'danger' }]);
@@ -744,10 +759,10 @@ export function openBackup() {
       else if (how === 'replace' && await confirmBox('Zameni sve?', 'Svi podaci sa ovog telefona biće zamenjeni sadržajem kopije.', { ok: 'Zameni sve', danger: true })) { S.merge(data, 'replace'); toast('Podaci zamenjeni.'); }
       render();
     };
-    b.querySelector('[data-csv]').onclick = () => shareFile(`TableData-izvoz-${S.today()}.csv`, S.toCSV(), 'text/csv');
+    b.querySelector('[data-csv]').onclick = () => shareFile(`Beta-izvoz-${S.today()}.csv`, S.toCSV(), 'text/csv');
     b.querySelector('[data-meter]').onclick = async () => {
       const file = await pickFile('.csv,.txt,text/csv');
-      if (!file) return;
+      if (!file || readOnly()) return;
       let rows;
       try { rows = S.parseMeterCSV(await file.text()); } catch (e) { toast(e.message); return; }
       if (!await confirmBox('Uvoz merenja', `Pronađeno ${rows.length} merenja (${shortDate(rows[0].date)} – ${shortDate(rows[rows.length - 1].date)}). Uvesti?`, { ok: 'Uvezi' })) return;
@@ -769,7 +784,7 @@ export function openBackup() {
       if (!await confirmBox('Obrisati sve?', 'Brišu se svi unosi i podešavanja sa ovog telefona. Ovo se ne može vratiti bez rezervne kopije.', { ok: 'Obriši', danger: true })) return;
       const w = await promptBox('Potvrda', 'Upišite OBRIŠI', { placeholder: 'OBRIŠI' });
       if ((w || '').trim().toUpperCase() !== 'OBRIŠI') { toast('Brisanje otkazano.'); return; }
-      localStorage.removeItem('tabledata.v1');
+      localStorage.removeItem('tabledata.v1'); localStorage.removeItem('beta.dirty'); localStorage.removeItem('beta.sync');
       location.reload();
     };
   }

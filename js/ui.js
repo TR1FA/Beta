@@ -54,11 +54,13 @@ let ignorePop = 0;
 const popWaiters = [];
 window.addEventListener('popstate', () => {
   if (ignorePop > 0) { ignorePop--; const w = popWaiters.shift(); w && w(); return; }
+  const last = stack[stack.length - 1];
+  if (last && last.locked) { history.pushState({ sheet: stack.length }, ''); return; }
   const top = stack.pop();
   if (top) top._remove();
 });
 
-export function openSheet({ title, body = '', foot = '', full = false, onClose, headExtra = '' }) {
+export function openSheet({ title, body = '', foot = '', full = false, onClose, headExtra = '', locked = false }) {
   const wrap = document.createElement('div');
   wrap.className = 'sheet-wrap';
   wrap.innerHTML = `<div class="sheet ${full ? 'full' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
@@ -92,8 +94,10 @@ export function openSheet({ title, body = '', foot = '', full = false, onClose, 
   };
   sh.body.innerHTML = body;
   if (foot) sh.foot.innerHTML = foot;
-  wrap.querySelector('[data-close]').onclick = () => sh.close();
-  wrap.addEventListener('click', e => { if (e.target === wrap) sh.close(); });
+  sh.locked = locked;
+  if (locked) wrap.querySelector('[data-close]').remove();
+  else wrap.querySelector('[data-close]').onclick = () => sh.close();
+  wrap.addEventListener('click', e => { if (e.target === wrap && !sh.locked) sh.close(); });
   stack.push(sh);
   history.pushState({ sheet: stack.length }, '');
   return sh;

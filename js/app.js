@@ -1,13 +1,15 @@
-// TableData — glavni deo: rute, ekrani (Danas, Tabela, Grafikoni, Više), pokretanje.
+// Beta — glavni deo: rute, ekrani (Danas, Tabela, Grafikoni, Više), pokretanje.
 import * as S from './store.js';
 import * as G from './guide.js';
 import * as C from './calc.js';
 import * as N from './notify.js';
 import * as CH from './charts.js';
 import * as SH from './sheets.js';
+import * as cloud from './cloud.js';
+import * as F from './family.js';
 import { esc, icon, tile, toast, openSheet, longDate, shortDate, numDate, ago, relDay, MONTHS, DAYS_SHORT, $, $$ } from './ui.js';
 
-export const VERSION = '1.1';
+export const VERSION = '2.0';
 S.load();
 const st = () => S.get();
 const isBolus = d => d && (d.kind === 'kratko' || d.kind === 'brzo');
@@ -32,16 +34,19 @@ function go(name, params = {}) { const q = new URLSearchParams(params).toString(
 function render() {
   const r = route();
   $('#tabbar').innerHTML = TABS.map(t => t.add
-    ? `<button class="tab add" data-tab="unos" aria-label="Novi unos"><span class="plus">${icon('plus')}</span></button>`
+    ? (cloud.isFollower() ? `<button class="tab add" data-tab="podseti" aria-label="Pošalji podsetnik"><span class="plus">${icon('bellRing')}</span></button>` : `<button class="tab add" data-tab="unos" aria-label="Novi unos"><span class="plus">${icon('plus')}</span></button>`)
     : `<button class="tab ${r.name === t.id ? 'on' : ''}" data-tab="${t.id}">${icon(t.icon)}<span>${t.label}</span></button>`).join('');
-  $$('#tabbar [data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'unos') SH.openEntry(); else go(b.dataset.tab); });
+  $$('#tabbar [data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'unos') SH.openEntry(); else if (b.dataset.tab === 'podseti') F.openNudge(); else go(b.dataset.tab); });
   document.getElementById('app').classList.toggle('wide', r.name === 'tabela');
   const views = { danas: viewToday, tabela: viewTable, grafikoni: viewCharts, vise: viewMore };
   views[r.name](r.params);
 }
 
 function topbar(title, sub, right = '') {
-  $('#topbar').innerHTML = `<div class="brand"><img class="logo" src="icons/icon-192.png" alt=""><div style="min-width:0"><h1>${esc(title)}</h1><div class="sub">${esc(sub)}</div></div></div>${right}`;
+  const me = cloud.member();
+  const acct = me ? `<button class="acct-btn" data-acct aria-label="Nalog: ${esc(me.name)}">${F.avatar(me, 'sm')}<i class="sdot s-${cloud.syncStatus()}"></i></button>` : '';
+  $('#topbar').innerHTML = `<div class="brand"><img class="logo" src="icons/icon-192.png" alt=""><div style="min-width:0"><h1>${esc(title)}</h1><div class="sub">${esc(sub)}</div></div></div>${right}${acct}`;
+  const a = $('[data-acct]'); if (a) a.onclick = () => F.openFamily();
 }
 function themeBtn() {
   const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -74,7 +79,7 @@ function statusPill(slot, v, cls = '') {
 function viewToday() {
   const t = S.today();
   const name = st().profile.name;
-  topbar('TableData', `${longDate(t)}${name ? ' · ' + name : ''}`, themeBtn());
+  topbar('Beta', `${longDate(t)}${name ? ' · ' + name : ''}`, themeBtn());
   bindTheme();
   const day = S.day(t);
   const doses = st().therapy.doses;
@@ -91,7 +96,8 @@ function viewToday() {
 
   // upozorenja
   const alerts = [];
-  if (doses.some(d => C.num(d.dose) === null)) alerts.push(['crit', 'Šema terapije nije uneta — proračun doze ne radi.', 'terapija', 'Unesi šemu']);
+  const follower = cloud.isFollower();
+  if (doses.some(d => C.num(d.dose) === null)) alerts.push(follower ? ['info', 'Šema terapije još nije uneta na serveru.', null, null] : ['crit', 'Šema terapije nije uneta — proračun doze ne radi.', 'terapija', 'Unesi šemu']);
   if (last && last.date === t && last.v < 3.5) alerts.push(['crit', `Poslednja glikemija ${C.fmt1(last.v)} mmol/l — hipoglikemija.`, 'hipo', 'Postupak']);
   else if (last && last.date === t && last.v >= 14) alerts.push(['warn', `Poslednja glikemija ${C.fmt1(last.v)} mmol/l — izmerite ketone u urinu.`, 'bolest', 'Tabela 6']);
   for (const x of st().timers) {
@@ -103,8 +109,8 @@ function viewToday() {
   const hasAny = Object.values(st().days).some(S.hasData);
   const lb = st().settings.lastBackup;
   const lbDays = lb ? Math.floor((Date.now() - Date.parse(lb)) / 86400000) : null;
-  if (hasAny && (lbDays === null || lbDays >= st().settings.backupEvery)) alerts.push(['info', lb ? `Poslednja rezervna kopija pre ${lbDays} dana.` : 'Još niste napravili rezervnu kopiju podataka.', 'backup', 'Napravi']);
-  if (!N.standalone() && !sessionStorage.getItem('td.installHint')) alerts.push(['info', 'Dodajte TableData na početni ekran telefona — radi kao aplikacija, i bez interneta.', 'install', 'Kako']);
+  if (hasAny && !cloud.member() && (lbDays === null || lbDays >= st().settings.backupEvery)) alerts.push(['info', lb ? `Poslednja rezervna kopija pre ${lbDays} dana.` : 'Još niste napravili rezervnu kopiju podataka.', 'backup', 'Napravi']);
+  if (!N.standalone() && !sessionStorage.getItem('td.installHint')) alerts.push(['info', 'Dodajte Beta na početni ekran telefona — radi kao aplikacija, i bez interneta.', 'install', 'Kako']);
 
   const ring = (() => {
     const pct = doses.length ? given / doses.length : 0;
@@ -135,6 +141,7 @@ function viewToday() {
         <div><b>${C.fmtN(uhToday, 0)}</b><span>UH danas (g)</span></div>
       </div>
     </section>
+    ${follower ? F.familyCard() : ''}
     ${alerts.length ? `<div class="stack">${alerts.map(([lvl, txt, link, lbl]) => `<div class="alert ${lvl}">${icon(lvl === 'info' ? 'info' : 'alert')}<div>${esc(txt)}${link ? ` <button class="lnk" data-alink="${link}">${esc(lbl)}</button>` : ''}</div></div>`).join('')}</div>` : ''}
     <section class="card">
       <div class="card-head"><h2>Današnji dan</h2><button class="link" data-day>${icon('edit')} Dan</button></div>
@@ -142,6 +149,7 @@ function viewToday() {
         ${nightRow(day)}
       </div>
     </section>
+    ${!follower ? F.familyCard() : ''}
     <section class="card">
       <div class="card-head"><h2>Brzi alati</h2></div>
       <div class="qgrid">
@@ -151,9 +159,10 @@ function viewToday() {
         <button class="qtool" data-q="bolest">${tile('thermo', 'sick')}<b>Bolest i ketoni</b><span>Tabela 6 · dodatni insulin</span></button>
       </div>
     </section>
-    <p class="footer-note">TableData ${VERSION} · pomoć u vođenju dnevnika i računanju prema vodiču; odluku o dozi donosite vi u dogovoru sa lekarom.</p>`;
+    <p class="footer-note">Beta ${VERSION} · pomoć u vođenju dnevnika i računanju prema vodiču; odluku o dozi donosite vi u dogovoru sa lekarom.</p>`;
 
   $$('[data-meal]').forEach(b => b.onclick = () => SH.openEntry({ date: t, slot: b.dataset.meal }));
+  F.bindFamilyCard($('#view'));
   $$('[data-alink]').forEach(b => b.onclick = () => {
     const l = b.dataset.alink;
     if (l === 'terapija') SH.openTherapy(); if (l === 'hipo') SH.openHypo(); if (l === 'bolest') SH.openSick();
@@ -204,8 +213,8 @@ function nightRow(day) {
 function openInstall() {
   {
     const sh = openSheet({ title: 'Instalacija na telefon', body: `
-      ${ui.installEvt ? `<button class="btn primary block" data-install>${icon('download')} Instaliraj TableData</button>` : ''}
-      <section class="card doc"><h2>${icon('phone')} iPhone (Safari)</h2><ol class="small"><li>Otvorite stranicu u <b>Safari</b> pregledaču.</li><li>Dodirnite <b>Deli</b> (kvadrat sa strelicom).</li><li>Izaberite <b>Dodaj na početni ekran</b> → Dodaj.</li><li>Pokrećite TableData sa ikonice — tada rade i obaveštenja (iOS 16.4+).</li></ol></section>
+      ${ui.installEvt ? `<button class="btn primary block" data-install>${icon('download')} Instaliraj Beta</button>` : ''}
+      <section class="card doc"><h2>${icon('phone')} iPhone (Safari)</h2><ol class="small"><li>Otvorite stranicu u <b>Safari</b> pregledaču.</li><li>Dodirnite <b>Deli</b> (kvadrat sa strelicom).</li><li>Izaberite <b>Dodaj na početni ekran</b> → Dodaj.</li><li>Pokrećite Beta sa ikonice — tada rade i obaveštenja (iOS 16.4+).</li></ol></section>
       <section class="card doc"><h2>${icon('phone')} Android (Chrome)</h2><ol class="small"><li>Otvorite stranicu u <b>Chrome</b>-u.</li><li>Meni (⋮) → <b>Instaliraj aplikaciju</b> / Dodaj na početni ekran.</li></ol></section>
       <div class="alert info">${icon('info')}<div class="small">Podaci se čuvaju u aplikaciji na telefonu. Instalirana aplikacija radi i bez interneta.</div></div>` });
     const b = sh.body.querySelector('[data-install]');
@@ -405,7 +414,8 @@ function viewMore() {
   const th = st().therapy;
   const tdd = C.schemeTotal(th);
   const theme = st().settings.theme || 'auto';
-  const TONE = { terapija: 'ther', notify: 'bell', backup: 'safe', guide: 'guide', foods: 'food', hipo: 'hypo', bolest: 'sick', install: 'slate' };
+  const me = cloud.member();
+  const TONE = { family: 'fam', terapija: 'ther', notify: 'bell', backup: 'safe', guide: 'guide', foods: 'food', hipo: 'hypo', bolest: 'sick', install: 'slate' };
   const item = (key, ic, title, sub) => `<button class="item" data-open="${key}">${tile(ic, TONE[key])}<span class="tx"><b>${title}</b><span>${sub}</span></span>${icon('right', 'chev')}</button>`;
   $('#view').innerHTML = `
     <section class="card">
@@ -414,6 +424,9 @@ function viewMore() {
         <div style="flex:1;min-width:0"><b style="font-size:1.05rem">${esc(name || 'Bez imena')}</b><div class="small muted">${th.doses.map(d => `${esc(d.time)} ${d.dose ?? '–'} j`).join(' · ')}</div><div class="tiny faint">UDD ${tdd ? C.fmtN(tdd, 1) + ' j' : '–'}</div></div>
       </div>
     </section>
+    <section class="card"><div class="list">
+      ${item('family', 'users', 'Porodica i nalog', me ? `Prijavljen/a: ${esc(me.name)} · ${cloud.ROLE[me.role]}` : cloud.configured() ? 'Prijava, obaveštenja, aktivnost porodice' : 'Server još nije povezan')}
+    </div></section>
     <section class="card"><div class="list">
       ${item('terapija', 'sliders', 'Terapija i proračun', 'Šema lekara, ciljna glikemija, pravila 83 i 500')}
       ${item('notify', 'bellRing', 'Obaveštenja i podsetnici', st().settings.notify.enabled ? 'Uključeno' : 'Isključeno · kalendar (.ics)')}
@@ -434,11 +447,11 @@ function viewMore() {
     </div></section>
     <section class="card doc">
       <h2>O aplikaciji</h2>
-      <p>TableData ${VERSION} — dnevnik samokontrole glikemije, insulina i ugljenih hidrata. Proračuni prate vodič: ${esc(G.SOURCE)}</p>
-      <p><b>Važno:</b> aplikacija je pomoć u računanju i vođenju dnevnika, ne zamena za lekara. Predlog doze uvek proverite i odluku donesite u dogovoru sa lekarom. Podaci ostaju samo na ovom uređaju.</p>
+      <p>Beta ${VERSION} — dnevnik samokontrole glikemije, insulina i ugljenih hidrata. Proračuni prate vodič: ${esc(G.SOURCE)}</p>
+      <p><b>Važno:</b> aplikacija je pomoć u računanju i vođenju dnevnika, ne zamena za lekara. Predlog doze uvek proverite i odluku donesite u dogovoru sa lekarom. ${me ? 'Podaci se čuvaju na telefonu i na porodičnom serveru (EU), dostupni samo članovima porodice.' : 'Podaci ostaju samo na ovom uređaju.'}</p>
     </section>`;
   $$('[data-open]').forEach(b => b.onclick = () => ({
-    terapija: () => SH.openTherapy(), notify: () => SH.openNotify(), backup: () => SH.openBackup(),
+    family: () => F.openFamily(), terapija: () => SH.openTherapy(), notify: () => SH.openNotify(), backup: () => SH.openBackup(),
     guide: () => SH.openGuide(), foods: () => SH.openFoods(), hipo: () => SH.openHypo(), bolest: () => SH.openSick(), install: openInstall,
   })[b.dataset.open]());
   $$('[data-seg="theme"] button').forEach(b => b.onclick = () => setTheme(b.dataset.v));
@@ -457,8 +470,26 @@ render();
 S.persist();
 N.start();
 setInterval(() => { if (!document.hidden && route().name === 'danas' && !document.querySelector('.sheet-wrap')) render(); }, 60000);
-if (!st().profile.accepted) setTimeout(() => SH.openTherapy({ onboarding: true }), 300);
-else if (route().params.unos) { history.replaceState(null, '', '#/danas'); setTimeout(() => SH.openEntry(), 200); }
+// Link „#/danas?unos=<termin>" (iz obaveštenja ili prečice) otvara unos
+function openFromLink() {
+  const u = route().params.unos;
+  if (!u) return false;
+  history.replaceState(null, '', '#/danas');
+  if (cloud.canWrite()) setTimeout(() => SH.openEntry(G.SLOT[u] ? { slot: u } : {}), 200);
+  return true;
+}
+window.addEventListener('hashchange', openFromLink);
+function startFlow() {
+  if (!st().profile.accepted && cloud.canWrite()) setTimeout(() => SH.openTherapy({ onboarding: true }), 300);
+  else openFromLink();
+}
+cloud.onUpdate(() => { if (!document.hidden) render(); });
+(async () => {
+  try { await cloud.init(); } catch (e) { console.warn('cloud', e); }
+  render();
+  if (cloud.configured() && !cloud.member() && !localStorage.getItem('beta.localOnly')) F.openLogin({ onDone: startFlow });
+  else startFlow();
+})();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').then(reg => {

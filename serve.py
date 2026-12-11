@@ -1,4 +1,4 @@
-"""Lokalni server za testiranje TableData na telefonu (telefon i računar na istom Wi-Fi-ju).
+"""Lokalni server za testiranje Beta na telefonu (telefon i računar na istom Wi-Fi-ju).
 
 Pokretanje:  py serve.py      (port se menja sa PORT=9000)
 Napomena: obaveštenja i instalacija rade samo preko https (GitHub Pages) ili na localhost-u.
@@ -35,5 +35,5 @@ def lan_ip() -> str:
 
 if __name__ == "__main__":
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
-    print(f"TableData: http://localhost:{PORT}/  |  telefon: http://{lan_ip()}:{PORT}/")
+    print(f"Beta: http://localhost:{PORT}/  |  telefon: http://{lan_ip()}:{PORT}/")
     http.server.ThreadingHTTPServer(("", PORT), Handler).serve_forever()

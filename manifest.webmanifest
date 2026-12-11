@@ -1,23 +1,24 @@
 {
-  "name": "TableData — dnevnik glikemije",
-  "short_name": "TableData",
-  "description": "Dnevnik samokontrole: glikemija, insulin i ugljeni hidrati, sa proračunom doze po vodiču.",
+  "name": "Beta — dnevnik dijabetesa",
+  "short_name": "Beta",
+  "description": "Dnevnik dijabetesa tip 1 za celu porodicu: glikemija, insulin i ugljeni hidrati, proračun doze po vodiču, podsetnici i alarmi.",
   "lang": "sr-Latn",
   "id": "./",
   "start_url": "./#/danas",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#eef3f9",
-  "theme_color": "#0b6fb8",
+  "background_color": "#0a1a44",
+  "theme_color": "#1546c8",
   "categories": ["health", "medical"],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
   "shortcuts": [
-    { "name": "Novi unos", "url": "./#/danas?unos=1" },
-    { "name": "Tabela", "url": "./#/tabela" }
+    { "name": "Novi unos", "url": "./#/danas?unos=1", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Tabela", "url": "./#/tabela", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

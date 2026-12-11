@@ -1,4 +1,4 @@
-/* TableData — dizajn. Svetla i tamna tema preko CSS promenljivih. */
+/* Beta — dizajn. Svetla i tamna tema preko CSS promenljivih. */
 :root {
   color-scheme: light;
   --bg: #eef3f9;
@@ -12,12 +12,12 @@
   --ink-3: #8592a6;
   --line: #e1e8f1;
   --line-2: #cfd9e6;
-  --accent: #0b6fb8;
+  --accent: #1a4fd0;
   --accent-2: #0ea5e9;
-  --accent-soft: #e2f1fc;
+  --accent-soft: #e4ecfd;
   --accent-ink: #ffffff;
-  --grad: linear-gradient(135deg, #0b6fb8 0%, #0ea5e9 100%);
-  --grad-deep: linear-gradient(140deg, #0a2a4a 0%, #0b5d9a 55%, #0ea5e9 120%);
+  --grad: linear-gradient(135deg, #1546c8 0%, #13a6e0 100%);
+  --grad-deep: linear-gradient(140deg, #0a1a44 0%, #1546c8 58%, #13b6e8 125%);
   /* papir dnevnika: plavo = bazalni, sivo = brzo/kratko-delujući */
   --basal: #b5e1f2;
   --basal-ink: #08465f;
@@ -60,7 +60,7 @@
     --line: #1f2d44; --line-2: #2a3b57;
     --accent: #38a8f0; --accent-2: #60c3ff; --accent-soft: #10304d; --accent-ink: #04121f;
     --grad: linear-gradient(135deg, #1a86d6 0%, #38bdf8 100%);
-    --grad-deep: linear-gradient(140deg, #06182c 0%, #0b3f6c 60%, #0e7bc0 130%);
+    --grad-deep: linear-gradient(140deg, #071033 0%, #12399c 60%, #0e8fc4 130%);
     --basal: #164a61; --basal-ink: #cdeefb; --bolus: #384150; --bolus-ink: #e3e7ee; --cell: #12263a;
     --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
     --grid: #26324a; --axis: #475266;
@@ -77,7 +77,7 @@
   --line: #1f2d44; --line-2: #2a3b57;
   --accent: #38a8f0; --accent-2: #60c3ff; --accent-soft: #10304d; --accent-ink: #04121f;
   --grad: linear-gradient(135deg, #1a86d6 0%, #38bdf8 100%);
-  --grad-deep: linear-gradient(140deg, #06182c 0%, #0b3f6c 60%, #0e7bc0 130%);
+  --grad-deep: linear-gradient(140deg, #071033 0%, #12399c 60%, #0e8fc4 130%);
   --basal: #164a61; --basal-ink: #cdeefb; --bolus: #384150; --bolus-ink: #e3e7ee; --cell: #12263a;
   --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
   --grid: #26324a; --axis: #475266;
@@ -565,3 +565,41 @@ table.simple td.r, table.simple th.r { text-align: right; font-variant-numeric: 
   :root:where(:not([data-theme="light"])) .fc-sweet { --fc: #33223f; } :root:where(:not([data-theme="light"])) .fc-dish { --fc: #3b2618; }
   :root:where(:not([data-theme="light"])) .fc-pasta { --fc: #37321a; } :root:where(:not([data-theme="light"])) .fc-fast { --fc: #3d201c; }
 }
+
+/* ---------- Porodica: prijava, nalog, aktivnost ---------- */
+.login { display: flex; flex-direction: column; gap: 14px; max-width: 420px; margin: 0 auto; padding-top: 8px; }
+.login > h2 { text-align: center; font-size: 1.9rem; font-weight: 800; letter-spacing: -.02em; margin-top: -4px; }
+.login > p.muted { text-align: center; margin: -10px 0 6px; }
+.login-logo { width: 96px; height: 96px; border-radius: 26px; margin: 6px auto 0; box-shadow: 0 18px 40px -12px rgba(21, 70, 200, .6); }
+.pw { position: relative; display: block; }
+.pw .input { padding-right: 52px; }
+.pw .icon-btn { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; background: none; }
+.btn.ghost { background: none; border-color: transparent; color: var(--ink-2); font-weight: 600; }
+.avatar {
+  --c: #2563eb; flex: none; width: 38px; height: 38px; border-radius: 50%; display: inline-grid; place-items: center;
+  font-weight: 800; color: #fff; background: linear-gradient(145deg, color-mix(in srgb, var(--c) 70%, #fff), var(--c));
+  box-shadow: 0 0 0 2px var(--surface), 0 4px 10px -4px var(--c);
+}
+.avatar.sm { width: 30px; height: 30px; font-size: .82rem; }
+.avatar.lg { width: 54px; height: 54px; font-size: 1.3rem; }
+.acct-btn { position: relative; border: 0; background: none; padding: 0; width: 40px; height: 40px; display: grid; place-items: center; flex: none; }
+.acct-btn .sdot { position: absolute; right: 3px; bottom: 4px; }
+.sdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--ink-3); border: 2px solid var(--surface); vertical-align: -1px; margin-right: 4px; }
+.sdot.s-ok { background: var(--st-good); } .sdot.s-sync { background: var(--st-warn); } .sdot.s-error { background: var(--st-crit); } .sdot.s-offline { background: var(--ink-3); }
+.acct-row { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.acct-row .tx b { display: block; font-size: 1.1rem; }
+.acct-row .tx span { font-size: .82rem; color: var(--ink-2); }
+.push-offer { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 12px; }
+.push-offer p { margin: 4px 0 0; }
+.toggles { margin-top: 6px; }
+.toggles .setting:last-child { border-bottom: 0; }
+.feed { display: flex; flex-direction: column; }
+.feed .fi { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.feed .fi:last-child { border-bottom: 0; }
+.feed .fi .tx b { display: block; font-size: .86rem; font-weight: 650; line-height: 1.3; }
+.feed .fi .tx span { display: block; font-size: .78rem; color: var(--ink-2); line-height: 1.35; margin-top: 1px; }
+.feed .fi time { font-size: .72rem; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; padding-top: 2px; }
+.fam-avatars { display: flex; align-items: center; margin: -4px 0 8px; }
+.fam-avatars > span + span { margin-left: -6px; }
+.fam-avatars .small { margin-left: 12px !important; }
+.nudge-q { justify-content: flex-start; text-align: left; }

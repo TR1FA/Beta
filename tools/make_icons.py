@@ -1,122 +1,109 @@
-"""Crta ikonice aplikacije TableData (Pillow).
+"""Beta — ikonice aplikacije: vektorski crtež (SVG) → PNG u svim veličinama, preko Edge pregledača (Playwright).
 
-Pokretanje (iz foldera TableData):  py tools/make_icons.py
-Motiv: list dnevnika samokontrole (plava/siva polja kao na papiru) + kap krvi.
+  py tools/make_icons.py            → icons/*.png + icons/icon.svg
+  py tools/make_icons.py --preview  → samo pregled varijanti (scratch)
 """
-from pathlib import Path
+import pathlib, sys
+from playwright.sync_api import sync_playwright
 
-from PIL import Image, ImageDraw, ImageFilter
-
-ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "icons"
-S = 1024  # radna veličina; umanjuje se na kraju
-
-
-def lerp(a, b, t):
-    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+sys.stdout.reconfigure(encoding='utf-8')
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OUT = ROOT / 'icons'
+FONT = "'Segoe UI Variable Display','Segoe UI',Arial,sans-serif"
 
 
-def gradient(size):
-    c1, c2, c3 = (8, 36, 66), (11, 111, 184), (24, 176, 236)
-    img = Image.new("RGB", (size, size))
-    px = img.load()
-    for y in range(size):
-        for x in range(size):
-            t = (x * 0.45 + y * 0.55) / size
-            px[x, y] = lerp(c1, c2, t / 0.6) if t < 0.6 else lerp(c2, c3, (t - 0.6) / 0.4)
-    return img
-
-
-def drop_path(cx, cy, r):
-    """Kap: krug + šiljak nagore."""
+def art(ring=True, scale=1.0, rounded=True, bg=True, px=512):
+    """Ikonica 512×512. scale<1 za „maskable" (sigurna zona), rounded=False za iOS (sam zaobli)."""
+    rx = 116 if rounded else 0
     import math
-    pts = []
-    for i in range(0, 361, 3):
-        a = math.radians(i)
-        x, y = cx + r * math.cos(a), cy + r * math.sin(a)
-        pts.append((x, y))
-    # šiljak
-    tip = (cx, cy - r * 1.9)
-    left = (cx - r * 0.93, cy - r * 0.38)
-    right = (cx + r * 0.93, cy - r * 0.38)
-    return pts, [left, tip, right]
+    r = 192
+    circ = 2 * math.pi * r
+    arc = circ * 0.70
+    ang = math.radians(-90 + 360 * 0.70)
+    ex, ey = 256 + r * math.cos(ang), 262 + r * math.sin(ang)
+    ring_svg = f'''
+      <circle cx="256" cy="262" r="{r}" fill="none" stroke="#ffffff" stroke-opacity=".13" stroke-width="16"/>
+      <circle cx="256" cy="262" r="{r}" fill="none" stroke="url(#arc)" stroke-width="16" stroke-linecap="round"
+              stroke-dasharray="{arc:.1f} {circ:.1f}" transform="rotate(-90 256 262)"/>
+      <circle cx="{ex:.1f}" cy="{ey:.1f}" r="15" fill="#ffffff"/>
+      <circle cx="{ex:.1f}" cy="{ey:.1f}" r="7" fill="#22d3ee"/>''' if ring else ''
+    background = f'''<rect width="512" height="512" rx="{rx}" fill="url(#bg)"/>
+      <rect width="512" height="512" rx="{rx}" fill="url(#glow)"/>
+      <path d="M0 360 C 120 320 200 420 320 380 S 470 330 512 350 L512 512 L0 512 Z" fill="#ffffff" opacity=".05"/>''' if bg else ''
+    t = f'translate(256 256) scale({scale}) translate(-256 -256)'
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="{px}" height="{px}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1a44"/><stop offset=".52" stop-color="#1546c8"/><stop offset="1" stop-color="#13b6e8"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".25" cy=".16" r=".8">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".30"/><stop offset=".55" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="arc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#67e8f9"/><stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d6e6ff"/>
+    </linearGradient>
+    <linearGradient id="beta" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1546c8"/><stop offset="1" stop-color="#0b2a7a"/>
+    </linearGradient>
+    <filter id="sh" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#04103a" flood-opacity=".5"/>
+    </filter>
+  </defs>
+  {background}
+  <g transform="{t}">
+    {ring_svg}
+    <path filter="url(#sh)" fill="url(#drop)" d="M256 112 C 256 112 368 232 368 306 A 112 112 0 0 1 144 306 C 144 232 256 112 256 112 Z"/>
+    <text x="258" y="372" text-anchor="middle" font-family="{FONT}" font-weight="700" font-size="176" fill="url(#beta)">β</text>
+  </g>
+</svg>'''
 
 
-def art(size, scale=1.0):
-    """Motiv bez pozadine, centriran u kvadratu `size`, umanjen faktorom scale."""
-    layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    k = size / S * scale
-    off = size * (1 - scale) / 2
-    X = lambda v: off + v * k
-    d = ImageDraw.Draw(layer)
-    # senka lista
-    sh = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    ImageDraw.Draw(sh).rounded_rectangle([X(200), X(206), X(744), X(846)], radius=64 * k, fill=(0, 20, 40, 120))
-    layer.alpha_composite(sh.filter(ImageFilter.GaussianBlur(28 * k)))
-    d = ImageDraw.Draw(layer)
-    # list
-    d.rounded_rectangle([X(190), X(176), X(734), X(824)], radius=64 * k, fill=(255, 255, 255, 255))
-    # zaglavlje
-    d.rounded_rectangle([X(236), X(226), X(688), X(300)], radius=22 * k, fill=(14, 165, 233, 255))
-    # mreža: kolone glikemija (svetloplavo) i insulin (plavo/sivo)
-    cols = [(236, 356), (372, 476), (492, 688)]
-    for r in range(4):
-        y0 = 326 + r * 116
-        y1 = y0 + 100
-        for ci, (x0, x1) in enumerate(cols):
-            if ci == 1:
-                ym = (y0 + y1) / 2
-                d.rounded_rectangle([X(x0), X(y0), X(x1), X(ym - 3)], radius=12 * k, fill=(169, 221, 240, 255))
-                d.rounded_rectangle([X(x0), X(ym + 3), X(x1), X(y1)], radius=12 * k, fill=(214, 218, 224, 255))
-            else:
-                d.rounded_rectangle([X(x0), X(y0), X(x1), X(y1)], radius=14 * k, fill=(226, 242, 250, 255))
-    # kap (koralno crvena) sa belim prstenom
-    cx, cy, r = 700, 700, 132
-    circ, tri = drop_path(cx, cy, r + 26)
-    d.polygon([(X(x), X(y)) for x, y in circ], fill=(255, 255, 255, 255))
-    d.polygon([(X(x), X(y)) for x, y in tri], fill=(255, 255, 255, 255))
-    circ, tri = drop_path(cx, cy, r)
-    d.polygon([(X(x), X(y)) for x, y in circ], fill=(236, 70, 78, 255))
-    d.polygon([(X(x), X(y)) for x, y in tri], fill=(236, 70, 78, 255))
-    # odsjaj na kapi (poseban sloj da se boje mešaju, a ne da probije pozadinu)
-    hl = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    ImageDraw.Draw(hl).ellipse([X(cx - 82), X(cy - 46), X(cx - 42), X(cy + 22)], fill=(255, 255, 255, 120))
-    layer.alpha_composite(hl.filter(ImageFilter.GaussianBlur(3 * k)))
-    return layer
+def badge(px=96):
+    """Mala jednobojna ikonica za traku obaveštenja (Android): bela kap sa izrezanim β."""
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="{px}" height="{px}">
+  <defs><mask id="m"><rect width="96" height="96" fill="#fff"/>
+    <text x="48" y="74" text-anchor="middle" font-family="{FONT}" font-weight="800" font-size="44" fill="#000">β</text></mask></defs>
+  <path mask="url(#m)" fill="#fff" d="M48 6 C 48 6 78 38 78 58 A 30 30 0 0 1 18 58 C 18 38 48 6 48 6 Z"/>
+</svg>'''
 
 
-def icon(size, scale, rounded=False):
-    big = size * 4
-    bg = gradient(256).resize((big, big), Image.BICUBIC).convert("RGBA")
-    bg.alpha_composite(art(big, scale))
-    if rounded:
-        mask = Image.new("L", (big, big), 0)
-        ImageDraw.Draw(mask).rounded_rectangle([0, 0, big - 1, big - 1], radius=big * 0.22, fill=255)
-        bg.putalpha(mask)
-    return bg.resize((size, size), Image.LANCZOS)
-
-
-def badge(size=96):
-    """Monohromatska bela kap na providnoj pozadini (Android status traka)."""
-    big = size * 4
-    img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    circ, tri = drop_path(big / 2, big * 0.6, big * 0.26)
-    d.polygon(circ, fill=(255, 255, 255, 255))
-    d.polygon(tri, fill=(255, 255, 255, 255))
-    return img.resize((size, size), Image.LANCZOS)
+def render(page, svg, size, path, transparent=True):
+    page.set_viewport_size({'width': size, 'height': size})
+    page.set_content(f'<html><body style="margin:0;background:transparent"><div style="width:{size}px;height:{size}px">{svg}</div></body></html>')
+    page.wait_for_timeout(150)
+    page.screenshot(path=str(path), omit_background=transparent, clip={'x': 0, 'y': 0, 'width': size, 'height': size})
 
 
 def main():
-    OUT.mkdir(exist_ok=True)
-    icon(512, 0.92, rounded=True).save(OUT / "icon-512.png", optimize=True)
-    icon(192, 0.92, rounded=True).save(OUT / "icon-192.png", optimize=True)
-    icon(180, 0.90).convert("RGB").save(OUT / "apple-touch-icon.png", optimize=True)
-    icon(32, 1.0, rounded=True).save(OUT / "favicon-32.png", optimize=True)
-    icon(512, 0.72).convert("RGB").save(OUT / "icon-maskable-512.png", optimize=True)
-    badge().save(OUT / "badge-96.png", optimize=True)
-    print("Ikonice napravljene u", OUT)
+    preview = '--preview' in sys.argv
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel='msedge', headless=True)
+        page = b.new_page(device_scale_factor=1)
+        if preview:
+            out = pathlib.Path(sys.argv[sys.argv.index('--preview') + 1])
+            out.mkdir(parents=True, exist_ok=True)
+            row = ''.join(f'<div style="text-align:center;font:14px Segoe UI">{n}<br>{art(ring=r, px=256)}<br>{art(ring=r, px=64)} {art(ring=r, px=40)}</div>'
+                          for n, r in (('A — sa prstenom', True), ('B — bez prstena', False)))
+            page.set_viewport_size({'width': 640, 'height': 420})
+            page.set_content(f'<html><body style="margin:20px;display:flex;gap:40px;background:#e9eef5">{row}</body></html>')
+            page.wait_for_timeout(200)
+            page.screenshot(path=str(out / 'icon-preview.png'))
+            print(out / 'icon-preview.png')
+            return
+        OUT.mkdir(exist_ok=True)
+        (OUT / 'icon.svg').write_text(art(), encoding='utf-8')
+        render(page, art(px=512), 512, OUT / 'icon-512.png')
+        render(page, art(px=192), 192, OUT / 'icon-192.png')
+        render(page, art(scale=0.8, rounded=False, px=512), 512, OUT / 'icon-maskable-512.png', transparent=False)
+        render(page, art(rounded=False, px=180), 180, OUT / 'apple-touch-icon.png', transparent=False)
+        render(page, art(ring=False, px=32), 32, OUT / 'favicon-32.png')
+        render(page, badge(96), 96, OUT / 'badge-96.png')
+        b.close()
+    print('Ikonice:', ', '.join(f.name for f in sorted(OUT.glob('*'))))
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()
