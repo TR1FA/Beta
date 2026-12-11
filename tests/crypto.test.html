@@ -1,0 +1,15 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><pre id="out">start</pre>
+<script type="module">
+import * as S from '../js/store.js';
+const o = document.getElementById('out'); const log = m => { o.textContent += '\n' + m; };
+try {
+  log('secure=' + window.isSecureContext + ' subtle=' + !!(crypto && crypto.subtle));
+  S.load(); log('loaded');
+  const t0 = performance.now();
+  const enc = await S.exportFile('tajna123'); log('encrypted ' + Math.round(performance.now() - t0) + ' ms, len ' + enc.text.length + ', name ' + enc.name);
+  const back = await S.parseBackup(enc.text, 'tajna123'); log('decrypt OK isfRule=' + back.therapy.isfRule);
+  try { await S.parseBackup(enc.text, 'xx'); log('FAIL wrong pw accepted'); } catch (e) { log('wrong pw → ' + e.message); }
+  const plain = await S.exportFile(null); const b2 = await S.parseBackup(plain.text); log('plain OK ' + b2.therapy.target);
+  log('DONE');
+} catch (e) { log('ERR ' + e.stack); }
+</script></body></html>

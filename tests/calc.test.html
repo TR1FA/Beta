@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="sr-Latn"><head><meta charset="utf-8"><title>TableData — testovi proračuna</title></head>
+<body><pre id="out">radi…</pre>
+<script>
+  window.addEventListener('error', e => { document.getElementById('out').textContent += '\nGREŠKA: ' + e.message + ' @ ' + (e.filename || '') + ':' + e.lineno; });
+  window.addEventListener('unhandledrejection', e => { document.getElementById('out').textContent += '\nGREŠKA (promise): ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason); });
+</script>
+<script type="module">
+import * as C from '../js/calc.js';
+import * as S from '../js/store.js';
+const out = [];
+let fail = 0;
+const eq = (name, got, exp, tol = 0.001) => {
+  const ok = typeof exp === 'number' ? Math.abs(got - exp) <= tol : JSON.stringify(got) === JSON.stringify(exp);
+  if (!ok) fail++;
+  out.push(`${ok ? 'OK  ' : 'FAIL'} ${name}: ${JSON.stringify(got)}${ok ? '' : ' (očekivano ' + JSON.stringify(exp) + ')'}`);
+};
+const th = (o = {}) => ({ doses: [], target: 7, isfRule: 83, icrRule: 500, method: 'sema', rounding: 'nanize', step: 1, clamp: true, ...o });
+const dose = (v, kind = 'kratko') => ({ id: 'x', dose: v, range: 2, kind });
+
+// šema 15/12/10/20
+const T = th({ doses: [{ ...dose(15), id: 'dor' }, { ...dose(12), id: 'ruc' }, { ...dose(10), id: 'vec' }, { ...dose(20, 'bazalni'), id: 'noc' }] });
+eq('UDD šema', C.schemeTotal(T), 57);
+eq('faktor osetljivosti 83/57', C.sensitivity(T, 57).value, 1.4561, 0.0005);
+eq('g UH po j 500/57', C.carbRatio(T, 57).value, 8.7719, 0.0005);
+
+// Vodič, primer 1 (str. 15): UDD 42, glikemija 18, uobičajeno 12 → ≈ 18 j
+let r = C.bolusSuggestion({ bg: 18, carbs: null, dose: dose(12), therapy: th({ clamp: false, rounding: 'najblize' }), tdd: 42 });
+eq('primer 1 korekcija', r.correction, 5.566, 0.01);
+eq('primer 1 predlog (najbliže)', r.suggestion, 18);
+r = C.bolusSuggestion({ bg: 18, carbs: null, dose: dose(12), therapy: th({ clamp: false }), tdd: 42 });
+eq('primer 1 predlog (naniže)', r.suggestion, 17);
+// primer 2: UDD 24, glikemija 16 → vanredna 2,6 → bolje 2
+r = C.extraCorrection({ bg: 16, therapy: th(), tdd: 24, kind: 'kratko' });
+eq('primer 2 vanredna (naniže, max 1/10 UDD)', r.suggestion, 2);
+// Pravilo 300: UDD 20, 45 g → 3 j
+r = C.bolusSuggestion({ bg: 7, carbs: 45, dose: dose(3), therapy: th({ method: 'uh', icrRule: 300 }), tdd: 20 });
+eq('pravilo 300 (45 g, UDD 20)', r.suggestion, 3);
+// Pravilo 500: UDD 62, 75 g → 9 j
+r = C.bolusSuggestion({ bg: 7, carbs: 75, dose: dose(9), therapy: th({ method: 'uh' }), tdd: 62 });
+eq('pravilo 500 (75 g, UDD 62)', r.suggestion, 9);
+// primer 3: UDD 66, 70 g, glikemija 15,5 → 9 + 7 = 16
+r = C.bolusSuggestion({ bg: 15.5, carbs: 70, dose: dose(16), therapy: th({ method: 'uh', rounding: 'najblize' }), tdd: 66 });
+eq('primer 3 ukupno (najbliže)', r.suggestion, 16);
+eq('primer 3 sirovo', r.raw, 16.0, 0.01);
+
+// ograničenje na opseg lekara (15 ± 2)
+r = C.bolusSuggestion({ bg: 13, carbs: null, dose: dose(15), therapy: T, tdd: 57 });
+eq('glikemija 13 → ograničeno na 17', [r.rounded, r.suggestion, !!r.clamped], [19, 17, true]);
+r = C.bolusSuggestion({ bg: 11, carbs: null, dose: dose(15), therapy: T, tdd: 57 });
+eq('glikemija 11 → 17 (u opsegu)', [r.suggestion, !!r.clamped], [17, false]);
+r = C.bolusSuggestion({ bg: 3.8, carbs: null, dose: dose(15), therapy: T, tdd: 57 });
+eq('glikemija 3,8 → manja doza, ne diže se na min', r.suggestion, 12);
+eq('glikemija 3,8 → upozorenje', r.warnings[0].level, 'warn');
+eq('glikemija 3,8 → obrok odmah', r.timing.minutes, 0);
+r = C.bolusSuggestion({ bg: 3.2, carbs: null, dose: dose(15), therapy: T, tdd: 57 });
+eq('glikemija 3,2 → hipo upozorenje prvo', [r.warnings[0].level, r.warnings[0].link], ['crit', 'hipo']);
+r = C.bolusSuggestion({ bg: 9, carbs: null, dose: dose(15), therapy: T, tdd: 57 });
+eq('glikemija 9 → obrok za 45 min', r.timing.minutes, 45);
+r = C.bolusSuggestion({ bg: 7, carbs: null, dose: dose(15), therapy: T, tdd: 57 });
+eq('glikemija 7 → 15 j, 30 min', [r.suggestion, r.timing.minutes], [15, 30]);
+r = C.bolusSuggestion({ bg: null, carbs: null, dose: dose(null), therapy: T, tdd: 57 });
+eq('bez doze u šemi → nije ok', r.ok, false);
+eq('zaokruživanje 0,5', C.roundDose(7.74, 0.5, 'nanize'), 7.5);
+eq('zaokruživanje celih (16,0 − ε)', C.roundDose(15.9999999999, 1, 'nanize'), 16);
+
+// Tabela 6
+let s = C.sickDay(16, 'neg', 57); eq('bolest >15 neg → 1. korak 5 j', [s.step, s.row.step1], [1, 5]);
+s = C.sickDay(16, 'velik', 57); eq('bolest >15 veliki → 2. korak 10 j', [s.step, s.row.step2], [2, 10]);
+s = C.sickDay(16, 'mali', 25); eq('UDD 25 → 3 j', s.row.step1, 3);
+s = C.sickDay(12, 'umer', 57); eq('4–15 uz ketone → nije u tabeli', s.level, 'warn');
+s = C.sickDay(3.5, 'neg', 57); eq('≤4 → slatki napici', s.level, 'crit');
+s = C.sickDay(10, 'neg', 57); eq('≤15 neg → bez dodatnog', s.level, 'good');
+
+// klasifikacija
+eq('našte 6 cilj', C.classify('naste', 6), 'cilj');
+eq('našte 8 povišeno', C.classify('naste', 8), 'pov');
+eq('našte 10 visoko', C.classify('naste', 10), 'visok');
+eq('posle ručka 10 cilj', C.classify('posleRuc', 10), 'cilj');
+eq('posle ručka 15 visoko', C.classify('posleRuc', 15), 'visok');
+eq('noć 3,55 nisko', C.classify('noc', 3.55), 'nisko');
+eq('3,4 hipo', C.classify('preVec', 3.4), 'hipo');
+eq('HbA1c iz 7 mmol/l', C.estimateA1c(7), 6.03, 0.01);
+
+// retrospektivni metod
+const days = {
+  '2026-12-09': { bg: { preRuc: { v: 10 } } },
+  '2026-12-10': { bg: { preRuc: { v: 11 }, naste: { v: 3.6 } } },
+  '2026-12-11': { bg: { preRuc: { v: 12.5 }, naste: { v: 3.8 } } },
+};
+const ret = C.retrospective(days, ['2026-12-09', '2026-12-10', '2026-12-11'], T);
+eq('retro: prvo niska našte → bazalni ↓', [ret[0].dose, ret[0].dir], ['noc', 'down']);
+eq('retro: visoko pre ručka → doručak ↑ 2 j', [ret[1].dose, ret[1].dir, /za 2 j/.test(ret[1].text)], ['dor', 'up', true]);
+
+eq('termin 06:50', C.slotForTime('06:50'), 'naste');
+eq('termin 12:40', C.slotForTime('12:40'), 'preRuc');
+eq('termin 22:10', C.slotForTime('22:10'), 'predSpav');
+eq('termin 02:00', C.slotForTime('02:00'), 'noc');
+
+// CSV glukometra (mg/dl)
+const rows = S.parseMeterCSV('Datum;Vreme;Glukoza (mg/dL)\n11.12.2026;07:05;126\n11.12.2026;13:10;180');
+eq('CSV mg/dl → mmol/l', rows.map(x => [x.date, x.time, x.v]), [['2026-12-11', '07:05', 7], ['2026-12-11', '13:10', 10]]);
+const rows2 = S.parseMeterCSV('Device,Device Timestamp,Historic Glucose mmol/L\nLibre,2026-12-10 23:15,6.4');
+eq('CSV LibreView', rows2.map(x => [x.date, x.time, x.v]), [['2026-12-10', '23:15', 6.4]]);
+
+const show = () => { document.getElementById('out').textContent = (fail ? `NEUSPELO: ${fail}` : `SVE PROŠLO (${out.length})`) + '\n' + out.join('\n'); };
+show();
+// šifrovana rezervna kopija: tamo i nazad
+S.load();
+const enc = await S.exportFile('tajna123');
+const back = await S.parseBackup(enc.text, 'tajna123');
+eq('šifrovana kopija se vraća', back.therapy.isfRule, 83);
+let wrong = null; try { await S.parseBackup(enc.text, 'pogresno'); } catch (e) { wrong = e.message; }
+eq('pogrešna lozinka', wrong, 'Pogrešna lozinka.');
+
+show();
+</script>
+</body></html>

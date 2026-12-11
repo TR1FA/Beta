@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="sr-Latn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TableData</title>
+  <meta name="description" content="TableData — dnevnik samokontrole glikemije, insulina i ugljenih hidrata.">
+  <meta name="theme-color" content="#0b6fb8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TableData">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+  <script>
+    // tema pre iscrtavanja (bez bljeska)
+    try { var t = (JSON.parse(localStorage.getItem('tabledata.v1') || '{}').settings || {}).theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="topbar" id="topbar"></header>
+    <main id="view" class="view" tabindex="-1"></main>
+    <nav class="tabbar" id="tabbar" aria-label="Glavni meni"></nav>
+  </div>
+  <div id="sheet-root"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <noscript>TableData zahteva uključen JavaScript.</noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
