@@ -5,7 +5,7 @@ import * as C from './calc.js';
 import * as N from './notify.js';
 import { FOOD_CAT } from './icons.js';
 import * as cloud from './cloud.js';
-import { esc, icon, tile, foodTile, openSheet, toast, confirmBox, choiceBox, promptBox, shareFile, pickFile, longDate, shortDate, $, $$ } from './ui.js';
+import { esc, icon, tile, foodTile, openSheet, toast, confirmBox, choiceBox, promptBox, shareFile, pickFile, longDate, shortDate, MONTHS, DAYS, $, $$ } from './ui.js';
 
 const st = () => S.get();
 const doseById = id => st().therapy.doses.find(d => d.id === id);
@@ -56,6 +56,53 @@ function bindSteppers(root, onInput) {
 }
 const fmtIn = v => v === null || v === undefined || v === '' ? '' : String(v).replace('.', ',');
 
+// ---- ketoni i glukoza u urinu: pločice sa bojom ozbiljnosti (ponovni dodir poništava) ----
+const LV_SET = {
+  ketoni: { name: 'Ketoni u urinu', ic: 'flask', opts: [
+    { v: 'neg', sym: '−', l: 'negativni', tone: 'good' }, { v: 'trag', sym: '±', l: 'u tragu', tone: 'warn' },
+    { v: 'mali', sym: '+', l: 'mali', tone: 'serious' }, { v: 'umer', sym: '++', l: 'umereni', tone: 'crit' },
+    { v: 'velik', sym: '+++', l: 'veliki', tone: 'crit' }] },
+  urin: { name: 'Glukoza u urinu', ic: 'drop', opts: [
+    { v: 'neg', sym: '−', l: 'negativna', tone: 'good' }, { v: '+', sym: '+', l: 'slabo poz.', tone: 'warn' },
+    { v: '++', sym: '++', l: 'umereno', tone: 'serious' }, { v: '+++', sym: '+++', l: 'jako poz.', tone: 'crit' }] },
+};
+function levelPick(key, value) {
+  const set = LV_SET[key];
+  const cur = set.opts.find(o => o.v === value);
+  return `<div class="lvl-field" data-lvlf="${key}">
+    <div class="lvl-head"><span>${icon(set.ic)} ${set.name}</span>${cur
+      ? `<span class="lvl-cur"><span class="pill st-${cur.tone}">${esc(cur.sym)} ${esc(cur.l)}</span><button type="button" class="lnk-x" data-lvclear="${key}">Poništi</button></span>`
+      : '<span class="lvl-cur faint">nije mereno</span>'}</div>
+    <div class="lvl" style="--n:${set.opts.length}" role="radiogroup" aria-label="${set.name}">${set.opts.map(o => `<button type="button" role="radio" aria-checked="${o.v === value}" data-lvl="${key}" data-v="${esc(o.v)}" class="lv-${o.tone}${o.v === value ? ' on' : ''}"><b>${esc(o.sym)}</b><small>${esc(o.l)}</small></button>`).join('')}</div>
+  </div>`;
+}
+function bindLevels(root, onChange) {
+  const wire = el => {
+    $$('[data-lvl]', el).forEach(btn => btn.onclick = () => change(btn.dataset.lvl, btn.classList.contains('on') ? null : btn.dataset.v));
+    $$('[data-lvclear]', el).forEach(btn => btn.onclick = () => change(btn.dataset.lvclear, null));
+  };
+  const change = (key, v) => {
+    const el = root.querySelector(`[data-lvlf="${key}"]`);
+    const tmp = document.createElement('div');
+    tmp.innerHTML = levelPick(key, v);
+    const nw = tmp.firstElementChild;
+    el.replaceWith(nw); wire(nw);
+    onChange(key, v);
+  };
+  $$('[data-lvlf]', root).forEach(wire);
+}
+// ---- oznake dana ----
+const FLAGS = [['sport', 'Fizička aktivnost', 'bolt'], ['bolest', 'Bolest / infekcija', 'thermo'], ['hipo', 'Simptomi hipoglikemije', 'dropLow'], ['stres', 'Stres', 'pulse']];
+const flagChips = flags => `<div class="flagchips">${FLAGS.map(([k, l, ic]) => `<button type="button" class="fl ${flags[k] ? 'on' : ''}" data-flag="${k}" aria-pressed="${!!flags[k]}">${icon(ic)}<span>${l}</span></button>`).join('')}</div>`;
+const cleanFlags = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v));
+function bindFlags(root, flags) {
+  $$('[data-flag]', root).forEach(c => c.onclick = () => {
+    const k = c.dataset.flag;
+    if (flags[k]) delete flags[k]; else flags[k] = true;
+    c.classList.toggle('on', !!flags[k]); c.setAttribute('aria-pressed', String(!!flags[k]));
+  });
+}
+
 // =====================================================================
 // UNOS: glikemija + kalkulator doze + UH + dodatno
 // =====================================================================
@@ -101,7 +148,7 @@ export function openEntry({ date = S.today(), slot = null, time = null } = {}) {
     f.ketoni = m.ketoni ? m.ketoni.v : null;
     f.urin = m.urin ? m.urin.v : null;
     f.nap = m.nap && m.nap.v ? m.nap.v : '';
-    f.flags = (m.flags && m.flags.v) || {};
+    f.flags = cleanFlags(m.flags && m.flags.v); // kopija — ne menjati sačuvani objekat pre „Sačuvaj"
     f.extraOn = false; f.extraDose = null;
   }
   loadSlot();
@@ -129,9 +176,9 @@ export function openEntry({ date = S.today(), slot = null, time = null } = {}) {
       <details class="card" ${f.ketoni || f.urin || f.nap ? 'open' : ''}>
         <summary class="card-head" style="margin:0;cursor:pointer"><h2>${tile('flask', 'sick', 'xs')} Dodatno za dan</h2><span class="small faint">ketoni, urin, napomena</span></summary>
         <div class="stack" style="margin-top:12px">
-          <div class="field"><span>Ketoni u urinu</span><div class="seg" data-seg="ketoni">${[['', '—'], ...G.KETONES.map(k => [k.id, k.label.replace(/ \(.*\)/, '')])].map(([v, l]) => `<button type="button" data-v="${v}" class="${(f.ketoni || '') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-          <div class="field"><span>Glukoza u urinu</span><div class="seg" data-seg="urin">${[['', '—'], ['neg', 'Neg.'], ['+', '+'], ['++', '++'], ['+++', '+++']].map(([v, l]) => `<button type="button" data-v="${v}" class="${(f.urin || '') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-          <div class="chips wrap">${[['sport', 'Fizička aktivnost'], ['bolest', 'Bolest / infekcija'], ['hipo', 'Simptomi hipoglikemije'], ['stres', 'Stres']].map(([k, l]) => `<button type="button" class="chip ${f.flags[k] ? 'on' : ''}" data-flag="${k}">${l}</button>`).join('')}</div>
+          ${levelPick('ketoni', f.ketoni)}
+          ${levelPick('urin', f.urin)}
+          ${flagChips(f.flags)}
           <label class="field"><span>Napomena (za ceo dan)</span><textarea class="input" name="nap" placeholder="npr. rođendan, trening, prehlada…">${esc(f.nap)}</textarea></label>
         </div>
       </details>
@@ -248,10 +295,9 @@ export function openEntry({ date = S.today(), slot = null, time = null } = {}) {
       $$('button', seg).forEach(x => x.classList.toggle('on', x === btn));
       const k = seg.dataset.seg, v = btn.dataset.v;
       if (k === 'method') { f.method = v; updateCalc(); }
-      if (k === 'ketoni') f.ketoni = v || null;
-      if (k === 'urin') f.urin = v || null;
     }));
-    $$('[data-flag]', b).forEach(c => c.onclick = () => { f.flags[c.dataset.flag] = !f.flags[c.dataset.flag]; c.classList.toggle('on'); });
+    bindLevels(b, (k, v) => { f[k] = v; });
+    bindFlags(b, f.flags);
     const onIn = inp => {
       if (inp.name === 'bg') f.bg = C.num(inp.value);
       if (inp.name === 'carbs') { f.carbs = C.num(inp.value); const u = $('#uhj', b); if (u) u.textContent = f.carbs ? `≈ ${C.fmtN(f.carbs / C.UHJ, 1)} UHJ (1 UHJ = 15 g)` : ''; }
@@ -311,7 +357,7 @@ export function openEntry({ date = S.today(), slot = null, time = null } = {}) {
     if ((m.ketoni ? m.ketoni.v : null) !== f.ketoni) S.setVal(f.date, 'misc', 'ketoni', f.ketoni);
     if ((m.urin ? m.urin.v : null) !== f.urin) S.setVal(f.date, 'misc', 'urin', f.urin);
     if ((m.nap && m.nap.v ? m.nap.v : '') !== f.nap) S.setVal(f.date, 'misc', 'nap', f.nap.trim() || null);
-    if (JSON.stringify((m.flags && m.flags.v) || {}) !== JSON.stringify(f.flags)) S.setVal(f.date, 'misc', 'flags', f.flags);
+    if (JSON.stringify(cleanFlags(m.flags && m.flags.v)) !== JSON.stringify(cleanFlags(f.flags))) S.setVal(f.date, 'misc', 'flags', cleanFlags(f.flags));
     S.save();
     await sh.close();
     const r = dose && isBolus(dose) ? C.mealTiming(bg, dose.kind) : null;
@@ -384,53 +430,151 @@ export function openExtra() {
 }
 
 // =====================================================================
-// DAN: napomene, ketoni, dodatna merenja, vanredne doze
+// DAN: pregled dana, merenja van termina, urin, oznake, napomena
 // =====================================================================
+const EXTRA_T = {
+  bg: { label: 'Merenje', title: 'Dodatno merenje', ic: 'drop', tone: 'glu', unit: 'mmol/l', step: 0.1, ph: '0,0', note: 'dodatno merenje', min: 1, max: 35 },
+  ins: { label: 'Vanredna doza', title: 'Vanredna doza', ic: 'pen', tone: 'ins', unit: 'j', step: 1, ph: '0', note: 'vanredna doza', min: 0.5, max: 40 },
+  uh: { label: 'Užina', title: 'Užina', ic: 'apple', tone: 'food', unit: 'g UH', step: 5, ph: '0', note: 'užina', min: 1, max: 300 },
+};
+const extraVal = x => x.type === 'bg' ? C.fmt1(x.v) : x.type === 'ins' ? C.fmtN(x.v, 1) : C.fmtN(x.v, 0);
+
+// Oznake dana (ketoni, urin, oznake, napomena) — za karticu „Današnji dan"
+export function dayTags(day) {
+  const m = (day && day.misc) || {}, out = [];
+  for (const k of ['ketoni', 'urin']) {
+    const v = m[k] && m[k].v, o = v && LV_SET[k].opts.find(x => x.v === v);
+    if (o) out.push(`<span class="dtag st-${o.tone}">${icon(LV_SET[k].ic)}<span>${k === 'ketoni' ? 'Ketoni' : 'Glukoza u urinu'}: ${esc(o.sym)} ${esc(o.l)}</span></span>`);
+  }
+  const fl = cleanFlags(m.flags && m.flags.v);
+  for (const [k, l, ic] of FLAGS) if (fl[k]) out.push(`<span class="dtag">${icon(ic)}<span>${l}</span></span>`);
+  if (m.nap && m.nap.v) out.push(`<span class="dtag note">${icon('edit')}<span>${esc(m.nap.v)}</span></span>`);
+  return out.length ? `<div class="dtags">${out.join('')}</div>` : '';
+}
+
+function openAddExtra(date, type, onDone) {
+  const f = { type, v: null, t: date === S.today() ? S.nowHM() : '12:00' };
+  const sh = openSheet({ title: 'Dodatni unos', foot: `<button class="btn primary block" data-addx>${icon('plus')} Dodaj</button>` });
+  function render() {
+    const T = EXTRA_T[f.type];
+    sh.setBody(`
+      <div class="xtype" role="radiogroup" aria-label="Vrsta unosa">${Object.entries(EXTRA_T).map(([k, o]) => `<button type="button" role="radio" aria-checked="${k === f.type}" data-xt="${k}" class="${k === f.type ? 'on' : ''}">${tile(o.ic, o.tone, 'sm')}<span>${o.label}</span></button>`).join('')}</div>
+      <section class="card"><div class="card-head"><h2>${tile(T.ic, T.tone, 'xs')} ${T.title}</h2><span id="xst"></span></div>
+        ${numInput(f.type === 'bg' ? 'bg' : 'xv', fmtIn(f.v), { unit: T.unit, step: T.step, placeholder: T.ph })}</section>
+      <label class="field"><span>Vreme — ${esc(shortDate(date))}</span><input class="input" type="time" name="xtime" value="${f.t}"></label>`);
+    const b = sh.body;
+    $$('[data-xt]', b).forEach(x => x.onclick = () => { f.type = x.dataset.xt; f.v = null; render(); });
+    const inp = b.querySelector('input.num');
+    const upd = () => { f.v = C.num(inp.value); $('#xst', b).innerHTML = f.type === 'bg' ? statusPill('preRuc', f.v) : ''; };
+    inp.addEventListener('input', upd);
+    bindSteppers(b, upd);
+    b.querySelector('[name="xtime"]').onchange = e => { f.t = e.target.value || f.t; };
+    upd();
+    setTimeout(() => inp.focus(), 250);
+  }
+  sh.foot.querySelector('[data-addx]').onclick = async () => {
+    const T = EXTRA_T[f.type];
+    if (f.v === null || f.v < T.min || f.v > T.max) { toast(`Upiši vrednost između ${C.fmtN(T.min, 1)} i ${T.max} ${T.unit}.`); return; }
+    const t = f.t || S.nowHM();
+    S.addExtra(date, { type: f.type, v: f.v, t, slot: C.slotForTime(t), note: T.note });
+    S.save(); await sh.close(); toast('Dodato.');
+    onDone && onDone();
+    if (f.type === 'bg' && f.v < 3.5) openHypo();
+  };
+  render();
+}
+
 export function openDay(date) {
   if (readOnly()) return;
-  const sh = openSheet({ title: shortDate(date), full: false });
+  let p; // izmene koje još nisu sačuvane (čuvaju se i pri zatvaranju i pri prelasku na drugi dan)
+  const load = () => {
+    const m = S.day(date).misc;
+    p = { nap: m.nap && m.nap.v || '', ketoni: m.ketoni ? m.ketoni.v : null, urin: m.urin ? m.urin.v : null, flags: cleanFlags(m.flags && m.flags.v) };
+  };
+  const fkey = o => Object.keys(cleanFlags(o)).sort().join();
+  const commit = () => {
+    const m = S.day(date).misc, nap = p.nap.trim();
+    let n = 0;
+    if ((m.nap && m.nap.v || '') !== nap) { S.setVal(date, 'misc', 'nap', nap || null); n++; }
+    for (const k of ['ketoni', 'urin']) if ((m[k] ? m[k].v : null) !== p[k]) { S.setVal(date, 'misc', k, p[k]); n++; }
+    if (fkey(m.flags && m.flags.v) !== fkey(p.flags)) { S.setVal(date, 'misc', 'flags', cleanFlags(p.flags)); n++; }
+    if (n) S.save();
+    return n;
+  };
+  const sh = openSheet({ title: 'Pregled dana', full: true, foot: `<button class="btn primary block" data-save>${icon('check')} Sačuvaj</button>`,
+    onClose: () => { if (commit()) toast('Sačuvano.'); } });
+
   function render() {
     const d = S.day(date);
+    const dt = new Date(date + 'T12:00:00');
+    const rs = S.readings(date, date);
+    const avg = rs.length ? rs.reduce((a, r) => a + r.v, 0) / rs.length : null;
+    const insT = C.dayInsulinTotal(d).total;
+    const uhT = Object.values(d.uh).reduce((a, e) => a + (C.num(e && e.v) || 0), 0) + d.extra.filter(x => !x.del && x.type === 'uh').reduce((a, x) => a + (C.num(x.v) || 0), 0);
     const extras = d.extra.filter(x => !x.del).sort((a, b) => (a.t || '').localeCompare(b.t || ''));
+    const rel = date === S.today() ? 'danas' : date === S.addDays(S.today(), -1) ? 'juče' : '';
     sh.setBody(`
-      <p class="muted small" style="margin:0">${esc(longDate(date))}</p>
-      <div class="btn-row"><button class="btn soft" data-entry>${icon('plus')} Unos za ovaj dan</button></div>
-      <section class="card">
-        <div class="card-head"><h2>Dodatna merenja i injekcije</h2><button class="link" data-addbg>+ Merenje</button></div>
-        ${extras.length ? `<div class="list">${extras.map(x => `<div class="item">${x.type === 'bg' ? tile('drop', 'glu', 'sm') : x.type === 'ins' ? tile('pen', 'ins', 'sm') : tile('food', 'food', 'sm')}
-          <div class="tx"><b>${x.type === 'bg' ? C.fmt1(x.v) + ' mmol/l' : x.type === 'ins' ? C.fmtN(x.v, 1) + ' j' : C.fmtN(x.v, 0) + ' g UH'}</b><span>${esc(x.t || '')} · ${esc(x.note || (x.type === 'bg' ? 'dodatno merenje' : ''))}</span></div>
-          <button class="icon-btn" data-del="${x.id}" aria-label="Obriši">${icon('trash')}</button></div>`).join('')}</div>` : '<p class="small muted" style="margin:0">Nema dodatnih unosa. Ovde idu merenja van termina, vanredne doze i užine.</p>'}
-        <div class="btn-row" style="margin-top:10px"><button class="btn sm" data-addins>+ Vanredna doza</button><button class="btn sm" data-adduh>+ Užina (UH)</button></div>
+      <section class="dayhero">
+        <div class="dh-top">
+          <button class="dh-nav" data-nav="-1" aria-label="Prethodni dan">${icon('left')}</button>
+          <div class="dh-date"><b>${dt.getDate()}</b><div><span class="dh-m">${MONTHS[dt.getMonth()]} ${dt.getFullYear()}.</span><span class="dh-w">${DAYS[dt.getDay()]}${rel ? ` <em>${rel}</em>` : ''}</span></div></div>
+          <button class="dh-nav" data-nav="1" ${date < S.today() ? '' : 'disabled'} aria-label="Sledeći dan">${icon('right')}</button>
+        </div>
+        <div class="dh-stats">
+          <div><b>${rs.length}</b><span>merenja</span></div>
+          <div><b>${avg !== null ? C.fmt1(avg) : '–'}</b><span>prosek</span></div>
+          <div><b>${C.fmtN(insT, 1)}</b><span>insulin (j)</span></div>
+          <div><b>${C.fmtN(uhT, 0)}</b><span>UH (g)</span></div>
+        </div>
       </section>
-      <section class="card stack">
-        <div class="field"><span>Napomena</span><textarea class="input" name="nap">${esc(d.misc.nap && d.misc.nap.v || '')}</textarea></div>
-        <div class="field"><span>Ketoni u urinu</span><div class="seg" data-seg="ketoni">${[['', '—'], ...G.KETONES.map(k => [k.id, k.label.replace(/ \(.*\)/, '')])].map(([v, l]) => `<button type="button" data-v="${v}" class="${((d.misc.ketoni && d.misc.ketoni.v) || '') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-        <div class="field"><span>Glukoza u urinu</span><div class="seg" data-seg="urin">${[['', '—'], ['neg', 'Neg.'], ['+', '+'], ['++', '++'], ['+++', '+++']].map(([v, l]) => `<button type="button" data-v="${v}" class="${((d.misc.urin && d.misc.urin.v) || '') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <button class="act-main" data-entry>${tile('plus', 'ther', 'lg')}<div class="am-tx"><b>Unos za ovaj dan</b><small>glikemija · insulin · obrok po terminu</small></div>${icon('right', 'chev')}</button>
+      <section class="card">
+        <div class="card-head"><h2>${tile('clock', 'slate', 'xs')} Dodatna merenja i injekcije</h2>${extras.length ? `<span class="pill">${extras.length}</span>` : ''}</div>
+        ${extras.length ? `<div class="xlist">${extras.map(x => {
+          const T = EXTRA_T[x.type] || EXTRA_T.bg;
+          const k = x.type === 'bg' ? C.classify('preRuc', x.v) : null;
+          return `<div class="xitem"><span class="xt">${esc(x.t || '–')}</span>${tile(T.ic, T.tone, 'sm')}
+            <div class="tx"><b>${extraVal(x)} <small>${T.unit}</small></b><span>${esc(x.note || T.note)}</span></div>
+            ${k ? `<span class="pill st-${C.STATUS[k].css}">${C.STATUS[k].label}</span>` : ''}
+            <button class="icon-btn sm" data-del="${x.id}" aria-label="Obriši">${icon('trash')}</button></div>`;
+        }).join('')}</div>`
+          : `<div class="empty-x">${icon('sparkle')}<span>Merenja van termina, vanredne doze i užine.</span></div>`}
+        <div class="xadd">${Object.entries(EXTRA_T).map(([k, o]) => `<button type="button" data-add="${k}">${tile(o.ic, o.tone, 'sm')}<b>${o.label}</b></button>`).join('')}</div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>${tile('flask', 'sick', 'xs')} Urin</h2><button class="link" data-sick>${icon('book', 'ic-inline')} Tabela 6</button></div>
+        <div class="stack lv-stack">${levelPick('ketoni', p.ketoni)}${levelPick('urin', p.urin)}</div>
+        <div id="ketnote"></div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>${tile('edit', 'guide', 'xs')} Napomena i oznake</h2></div>
+        ${flagChips(p.flags)}
+        <textarea class="input" name="nap" rows="3" placeholder="npr. rođendan, trening, prehlada…" style="margin-top:12px">${esc(p.nap)}</textarea>
       </section>`);
-    sh.setFoot(`<button class="btn primary block" data-save>${icon('check')} Sačuvaj</button>`);
     const b = sh.body;
-    b.querySelector('[data-entry]').onclick = async () => { await sh.close(); openEntry({ date }); };
+    b.querySelector('[data-entry]').onclick = async () => { commit(); await sh.close(); openEntry({ date }); };
+    $$('[data-nav]', b).forEach(x => x.onclick = () => {
+      if (commit()) toast('Sačuvano.');
+      date = S.addDays(date, +x.dataset.nav);
+      load(); render();
+      sh.el.querySelector('.sheet').scrollTop = 0;
+    });
     $$('[data-del]', b).forEach(x => x.onclick = () => { S.delExtra(date, x.dataset.del); S.save(); render(); toast('Obrisano.'); });
-    $$('[data-seg]', b).forEach(seg => $$('button', seg).forEach(btn => btn.onclick = () => { $$('button', seg).forEach(x => x.classList.toggle('on', x === btn)); seg.dataset.val = btn.dataset.v; }));
-    const add = async (type, label, unit) => {
-      const v = await promptBox(label, `Vrednost (${unit})`, { type: 'text', placeholder: '0' });
-      const n = C.num(v); if (n === null) return;
-      const t = await promptBox('Vreme', 'Vreme (ČČ:MM)', { type: 'time' });
-      S.addExtra(date, { type, v: n, t: t || S.nowHM(), note: type === 'ins' ? 'vanredna doza' : type === 'uh' ? 'užina' : 'dodatno merenje' });
-      S.save(); render();
-    };
-    b.querySelector('[data-addbg]').onclick = () => add('bg', 'Dodatno merenje', 'mmol/l');
-    b.querySelector('[data-addins]').onclick = () => add('ins', 'Vanredna doza', 'j');
-    b.querySelector('[data-adduh]').onclick = () => add('uh', 'Užina', 'g UH');
-    sh.foot.querySelector('[data-save]').onclick = async () => {
-      const nap = b.querySelector('[name="nap"]').value.trim();
-      const m = S.day(date).misc;
-      if ((m.nap && m.nap.v || '') !== nap) S.setVal(date, 'misc', 'nap', nap || null);
-      $$('[data-seg]', b).forEach(seg => { if (seg.dataset.val !== undefined) S.setVal(date, 'misc', seg.dataset.seg, seg.dataset.val || null); });
-      S.save(); await sh.close(); toast('Sačuvano.');
-    };
+    $$('[data-add]', b).forEach(x => x.onclick = () => openAddExtra(date, x.dataset.add, render));
+    b.querySelector('[data-sick]').onclick = () => openSick();
+    bindLevels(b, (k, v) => { p[k] = v; ketNote(); });
+    bindFlags(b, p.flags);
+    b.querySelector('[name="nap"]').oninput = e => { p.nap = e.target.value; };
+    ketNote();
   }
-  render();
+  function ketNote() {
+    const el = sh.body.querySelector('#ketnote');
+    el.innerHTML = ['mali', 'umer', 'velik'].includes(p.ketoni)
+      ? `<div class="alert warn" style="margin-top:12px">${icon('alert')}<div class="small">Ketoni u urinu — pogledaj <button class="lnk" data-link="bolest">Tabelu 6</button> (dodatni insulin) i javi se lekaru ako rastu.</div></div>` : '';
+    bindLinks(el);
+  }
+  sh.foot.querySelector('[data-save]').onclick = async () => { commit(); await sh.close(); toast('Sačuvano.'); };
+  load(); render();
 }
 
 // =====================================================================

@@ -9,7 +9,7 @@ import * as cloud from './cloud.js';
 import * as F from './family.js';
 import { esc, icon, tile, toast, openSheet, longDate, shortDate, numDate, ago, relDay, MONTHS, DAYS_SHORT, $, $$ } from './ui.js';
 
-export const VERSION = '2.0';
+export const VERSION = '2.1';
 S.load();
 const st = () => S.get();
 const isBolus = d => d && (d.kind === 'kratko' || d.kind === 'brzo');
@@ -144,7 +144,8 @@ function viewToday() {
     ${follower ? F.familyCard() : ''}
     ${alerts.length ? `<div class="stack">${alerts.map(([lvl, txt, link, lbl]) => `<div class="alert ${lvl}">${icon(lvl === 'info' ? 'info' : 'alert')}<div>${esc(txt)}${link ? ` <button class="lnk" data-alink="${link}">${esc(lbl)}</button>` : ''}</div></div>`).join('')}</div>` : ''}
     <section class="card">
-      <div class="card-head"><h2>Današnji dan</h2><button class="link" data-day>${icon('edit')} Dan</button></div>
+      <div class="card-head"><h2>${tile('cal', 'ther', 'sm')} Današnji dan</h2>${follower ? '' : `<button class="day-btn" data-day>${icon('sliders')}<span>Ceo dan</span>${icon('right')}</button>`}</div>
+      ${SH.dayTags(day)}
       <div class="timeline">${doses.map(d => mealRow(d, day, next)).join('')}
         ${nightRow(day)}
       </div>
@@ -169,7 +170,8 @@ function viewToday() {
     if (l === 'backup') SH.openBackup(); if (l === 'retro') go('grafikoni');
     if (l === 'install') { sessionStorage.setItem('td.installHint', '1'); openInstall(); }
   });
-  $('[data-day]').onclick = () => SH.openDay(t);
+  const dayBtn = $('[data-day]');
+  if (dayBtn) dayBtn.onclick = () => SH.openDay(t);
   $$('[data-q]').forEach(b => b.onclick = () => {
     const q = b.dataset.q;
     if (q === 'foods') SH.openFoods(); if (q === 'hipo') SH.openHypo(); if (q === 'bolest') SH.openSick();

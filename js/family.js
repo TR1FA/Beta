@@ -43,7 +43,7 @@ export function openLogin({ onDone } = {}) {
     <div class="login">
       <img class="login-logo" src="icons/icon-192.png" alt="">
       <h2>Beta</h2>
-      <p class="muted">Dnevnik dijabetesa — cela porodica na okupu</p>
+      <p class="muted">Dnevnik</p>
       <form class="stack" autocomplete="on">
         <label class="field"><span>Ime</span><input class="input" name="name" autocomplete="username" autocapitalize="words" value="${esc(last)}" placeholder="Tvoje ime"></label>
         <label class="field"><span>Šifra</span><span class="pw"><input class="input" type="password" name="pw" autocomplete="current-password" placeholder="Šifra"><button type="button" class="icon-btn" data-eye aria-label="Prikaži šifru">${icon('eye')}</button></span></label>
