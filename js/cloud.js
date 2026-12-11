@@ -170,7 +170,7 @@ function startRealtime() {
       if (n) apply(() => S.save());
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'docs' }, p => { if (p.new && applyDoc(p.new)) apply(() => S.save()); })
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity' }, p => { activity.unshift(p.new); activity = activity.slice(0, 50); emit('activity'); })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity' }, p => { activity = mergeActivity(activity, [p.new]); emit('activity'); })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'members' }, p => {
       const i = members.findIndex(x => x.id === p.new.id);
       if (i >= 0) { members[i] = { ...members[i], ...p.new }; emit('members'); }
@@ -182,8 +182,14 @@ function stopRealtime() { if (channel && sb) sb.removeChannel(channel); channel 
 export async function loadActivity() {
   if (!sb || !me) return activity;
   const { data } = await sb.from('activity').select('*').order('at', { ascending: false }).limit(40);
-  if (data) { activity = data; emit('activity'); }
+  if (data) { activity = mergeActivity(activity.filter(a => a.id > (data[0]?.id || 0)), data); emit('activity'); }
   return activity;
+}
+// isti zapis može stići i uživo i kroz učitavanje — jednom po id-u, najnoviji prvi
+function mergeActivity(cur, add) {
+  const byId = new Map(cur.map(a => [a.id, a]));
+  for (const a of add) byId.set(a.id, a);
+  return [...byId.values()].sort((a, b) => b.id - a.id).slice(0, 50);
 }
 export async function refreshMembers() { if (sb && me) { await loadMember().catch(() => {}); emit('members'); } return members; }
 export async function savePrefs(prefs) {

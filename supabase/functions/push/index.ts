@@ -157,6 +157,8 @@ async function onDay(b: { date: string; by: string | null; old: any; new: any })
     if (k === 'umer' || k === 'velik' || k === 'mali') alarms.push({ level: 'ketoni', tag: `ket-${b.date}`, title: `⚠️ ${who}: ketoni u urinu — ${KET[k]}`, body: 'Pogledajte Tabelu 6 u aplikaciji (dodatni insulin) i javite se lekaru ako ketoni rastu.' });
   }
   if (!lines.length) return { events: 0 };
+  // ako nije upisao sam pacijent, porodica vidi ko jeste
+  if (author && author.role !== 'unos') lines.push(`upis: ${author.name}`);
 
   // ko dobija: autor ne dobija sopstvene alarme (osim admina, zbog testiranja)
   const notAuthor = (m: Member) => !author || m.id !== author.id || m.role === 'admin';
