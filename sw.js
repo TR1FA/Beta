@@ -1,11 +1,12 @@
 // Keš za rad bez interneta. Kod svake izmene aplikacije povećaj verziju.
-var CACHE = 'tabledata-v1';
+var CACHE = 'tabledata-v2';
 var ASSETS = [
   './',
   'index.html',
   'css/app.css',
   'js/app.js',
   'js/ui.js',
+  'js/icons.js',
   'js/sheets.js',
   'js/store.js',
   'js/calc.js',

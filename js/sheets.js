@@ -3,7 +3,8 @@ import * as S from './store.js';
 import * as G from './guide.js';
 import * as C from './calc.js';
 import * as N from './notify.js';
-import { esc, icon, openSheet, toast, confirmBox, choiceBox, promptBox, shareFile, pickFile, longDate, shortDate, $, $$ } from './ui.js';
+import { FOOD_CAT } from './icons.js';
+import { esc, icon, tile, foodTile, openSheet, toast, confirmBox, choiceBox, promptBox, shareFile, pickFile, longDate, shortDate, $, $$ } from './ui.js';
 
 const st = () => S.get();
 const doseById = id => st().therapy.doses.find(d => d.id === id);
@@ -110,14 +111,14 @@ export function openEntry({ date = S.today(), slot = null, time = null } = {}) {
         <div class="chips" id="slots">${G.SLOTS.map(s => `<button type="button" class="chip ${s.id === f.slot ? 'on' : ''}" data-slot="${s.id}">${esc(s.label)}${d.bg[s.id] && d.bg[s.id].v != null ? '<i class="dot-done"></i>' : ''}</button>`).join('')}</div>
       </div>
       <section class="card">
-        <div class="card-head"><h2>${icon('drop', 'ic-inline')} Glikemija</h2><span id="bgst">${statusPill(f.slot, f.bg)}</span></div>
+        <div class="card-head"><h2>${tile('drop', 'glu', 'xs')} Glikemija</h2><span id="bgst">${statusPill(f.slot, f.bg)}</span></div>
         ${numInput('bg', fmtIn(f.bg), { unit: 'mmol/l', step: 0.1, placeholder: '0,0' })}
         <p class="small faint" style="margin:8px 0 0">${slotInfo.kind === 'post' ? 'Meri se 1,5 – 2 sata posle obroka.' : slotInfo.kind === 'noc' ? 'Noćno merenje (najčešće između ponoći i 2 h, ili rano ujutro).' : 'Meri se pre obroka / injekcije.'}</p>
       </section>
       ${dose ? doseSection(dose) : ''}
       ${!dose || !isBolus(dose) ? extraSection() : ''}
       <details class="card" ${f.ketoni || f.urin || f.nap ? 'open' : ''}>
-        <summary class="card-head" style="margin:0;cursor:pointer"><h2>Dodatno za dan</h2><span class="small faint">ketoni, urin, napomena</span></summary>
+        <summary class="card-head" style="margin:0;cursor:pointer"><h2>${tile('flask', 'sick', 'xs')} Dodatno za dan</h2><span class="small faint">ketoni, urin, napomena</span></summary>
         <div class="stack" style="margin-top:12px">
           <div class="field"><span>Ketoni u urinu</span><div class="seg" data-seg="ketoni">${[['', '—'], ...G.KETONES.map(k => [k.id, k.label.replace(/ \(.*\)/, '')])].map(([v, l]) => `<button type="button" data-v="${v}" class="${(f.ketoni || '') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
           <div class="field"><span>Glukoza u urinu</span><div class="seg" data-seg="urin">${[['', '—'], ['neg', 'Neg.'], ['+', '+'], ['++', '++'], ['+++', '+++']].map(([v, l]) => `<button type="button" data-v="${v}" class="${(f.urin || '') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
@@ -134,7 +135,7 @@ export function openEntry({ date = S.today(), slot = null, time = null } = {}) {
   function doseSection(dose) {
     if (!isBolus(dose)) {
       return `<section class="card">
-        <div class="card-head"><h2>${icon('syringe')} Bazalni insulin</h2><span class="pill">${esc(dose.time)}</span></div>
+        <div class="card-head"><h2>${tile('pen', 'bas', 'xs')} Bazalni insulin</h2><span class="pill">${esc(dose.time)}</span></div>
         <div class="dose-row" style="padding-top:0;border:0"><div class="dose-badge ${dose.kind}">${dose.dose ?? '–'}<small>j ± ${dose.range}</small></div>
         <div><b>${esc(dose.insulin)}</b><div class="small muted">${esc(G.INSULIN_KINDS[dose.kind].label)} — uobičajena doza iz šeme, bez korekcije za trenutnu glikemiju.</div></div></div>
         <label class="field"><span>Dato (jedinica) — obrišite ako insulin još nije dat</span>${numInput('given', fmtIn(f.given), { unit: 'j', step: 1, big: false })}</label>
@@ -144,18 +145,20 @@ export function openEntry({ date = S.today(), slot = null, time = null } = {}) {
     const uhj = C.num(f.carbs) ? (C.num(f.carbs) / C.UHJ) : null;
     return `
       <section class="card">
-        <div class="card-head"><h2>${icon('food')} Obrok — ${esc(dose.meal || dose.label)}</h2><button class="link" data-foods>${icon('search', 'ic-inline')} Namirnice</button></div>
+        <div class="card-head"><h2>${tile('food', 'food', 'xs')} Obrok — ${esc(dose.meal || dose.label)}</h2><button class="link" data-foods>${icon('search', 'ic-inline')} Namirnice</button></div>
         ${numInput('carbs', fmtIn(f.carbs), { unit: 'g UH', step: 5, placeholder: '0', big: false })}
         <p class="small muted" style="margin:8px 0 0" id="uhj">${uhj ? `≈ ${C.fmtN(uhj, 1)} UHJ (1 UHJ = 15 g)` : 'Ugljeni hidrati obroka — upišite ili izaberite namirnice iz Tabele 4.'}</p>
-        ${f.items.length ? `<div class="chips wrap" style="margin-top:8px">${f.items.map(i => `<span class="v-chip uh">${esc(i.n)} ×${C.fmtN(i.q, 1)} · ${C.fmtN(i.uh, 0)} g</span>`).join('')}</div>` : ''}
+        ${f.items.length ? `<div class="basket">${f.items.map((i, k) => `<span class="bitem">${foodTile(foodOf(i), 'xs')}<span class="bt">${esc(i.n)}<small>×${C.fmtN(i.q, 1)} · ${C.fmtN(i.uh, 0)} g UH</small></span><button type="button" data-rmitem="${k}" aria-label="Ukloni ${esc(i.n)}">${icon('x')}</button></span>`).join('')}</div>` : ''}
+        <div class="quick-foods"><div class="eyebrow">Brzo dodaj porciju</div>
+          <div class="chips">${frequentFoods().map(x => `<button type="button" class="fchip" data-qf="${x.id}">${foodTile(x, 'xs')}<span>${esc(x.name.replace(/ \(.*\)$/, ''))}<small>${x.measure} · ${x.uh} g</small></span></button>`).join('')}</div></div>
       </section>
       <section class="calc">
-        <div class="card-head" style="margin-bottom:8px"><h2>Kalkulator doze</h2><span class="pill">${esc(dose.insulin)}</span></div>
+        <div class="card-head" style="margin-bottom:8px"><h2>${tile('calc', 'ther', 'xs')} Kalkulator doze</h2><span class="pill">${esc(dose.insulin)}</span></div>
         <div class="seg" data-seg="method"><button type="button" data-v="sema" class="${f.method === 'sema' ? 'on' : ''}">Šema lekara</button><button type="button" data-v="uh" class="${f.method === 'uh' ? 'on' : ''}">Prema UH</button></div>
         <div id="calcout"></div>
       </section>
       <section class="card">
-        <div class="card-head"><h2>${icon('syringe')} Dato insulina</h2><button class="link" data-usesug>Upiši predlog</button></div>
+        <div class="card-head"><h2>${tile('pen', 'ins', 'xs')} Dato insulina</h2><button class="link" data-usesug>Upiši predlog</button></div>
         ${numInput('given', fmtIn(f.given), { unit: 'j', step: 1, placeholder: '0', big: false })}
         <p class="small faint" style="margin:8px 0 0">Upišite stvarno datu dozu — ona ide u dnevnik.</p>
       </section>`;
@@ -163,7 +166,7 @@ export function openEntry({ date = S.today(), slot = null, time = null } = {}) {
 
   function extraSection() {
     return `<details class="card" ${f.extraOn ? 'open' : ''} id="extrasec">
-      <summary class="card-head" style="margin:0;cursor:pointer"><h2>Vanredna doza</h2><span class="small faint">korekcija bez obroka</span></summary>
+      <summary class="card-head" style="margin:0;cursor:pointer"><h2>${tile('pen', 'ins', 'xs')} Vanredna doza</h2><span class="small faint">korekcija bez obroka</span></summary>
       <div class="stack" style="margin-top:12px">
         <div id="extraout"></div>
         <label class="field"><span>Vanredna doza (j) — upisuje se kao dodatna injekcija</span>${numInput('extraDose', fmtIn(f.extraDose), { unit: 'j', step: 1, placeholder: '0', big: false })}</label>
@@ -251,6 +254,21 @@ export function openEntry({ date = S.today(), slot = null, time = null } = {}) {
     bindSteppers(b, onIn);
     const fb = b.querySelector('[data-foods]');
     if (fb) fb.onclick = () => openFoods({ items: f.items, onDone: (total, items) => { readInputs(); f.carbs = total; f.items = items; render(); } });
+    $$('[data-qf]', b).forEach(btn => btn.onclick = () => {
+      readInputs();
+      const fd = G.FOODS.find(x => x.id === btn.dataset.qf);
+      if (!fd) return;
+      const it = f.items.find(i => i.id === fd.id);
+      if (it) { it.q += 1; it.uh += fd.uh; } else f.items.push({ id: fd.id, n: fd.name, q: 1, uh: fd.uh, custom: false, per: fd.uh });
+      f.carbs = Math.round((C.num(f.carbs) || 0) + fd.uh);
+      render();
+    });
+    $$('[data-rmitem]', b).forEach(btn => btn.onclick = () => {
+      readInputs();
+      const it = f.items.splice(+btn.dataset.rmitem, 1)[0];
+      if (it) { const left = Math.round((C.num(f.carbs) || 0) - it.uh); f.carbs = left > 0 ? left : null; }
+      render();
+    });
     const us = b.querySelector('[data-usesug]');
     if (us) us.onclick = () => { if (lastSug === null) return; const gi = b.querySelector('input[name="given"]'); gi.value = fmtIn(lastSug); f.given = lastSug; f.givenTouched = true; };
     const ex = b.querySelector('#extrasec');
@@ -315,9 +333,9 @@ export function openExtra() {
         <label class="field"><span>Datum</span><input class="input" type="date" name="date" value="${f.date}"></label>
         <label class="field"><span>Vreme</span><input class="input" type="time" name="time" value="${f.time}"></label>
       </div>
-      <section class="card"><div class="card-head"><h2>${icon('drop')} Glikemija</h2><span id="bgst"></span></div>${numInput('bg', fmtIn(f.bg), { unit: 'mmol/l', step: 0.1, placeholder: '0,0' })}</section>
+      <section class="card"><div class="card-head"><h2>${tile('drop', 'glu', 'xs')} Glikemija</h2><span id="bgst"></span></div>${numInput('bg', fmtIn(f.bg), { unit: 'mmol/l', step: 0.1, placeholder: '0,0' })}</section>
       <div id="out"></div>
-      <section class="card"><div class="card-head"><h2>${icon('syringe')} Dato insulina</h2><span class="pill">${esc(dz ? dz.insulin : '')}</span></div>${numInput('dose', fmtIn(f.dose), { unit: 'j', step: 1, placeholder: '0', big: false })}</section>
+      <section class="card"><div class="card-head"><h2>${tile('pen', 'ins', 'xs')} Dato insulina</h2><span class="pill">${esc(dz ? dz.insulin : '')}</span></div>${numInput('dose', fmtIn(f.dose), { unit: 'j', step: 1, placeholder: '0', big: false })}</section>
       <div class="alert info">${icon('info')}<div class="small">Bez kliničkih znakova i bez ketona u urinu daje se vanredna injekcija koja ne prelazi 1/10 ukupne dnevne doze. Sa ketonima — pogledajte <button class="lnk" data-link="bolest">Tabelu 6</button>.</div></div>`);
     const b = sh.body;
     const upd = () => {
@@ -368,7 +386,7 @@ export function openDay(date) {
       <div class="btn-row"><button class="btn soft" data-entry>${icon('plus')} Unos za ovaj dan</button></div>
       <section class="card">
         <div class="card-head"><h2>Dodatna merenja i injekcije</h2><button class="link" data-addbg>+ Merenje</button></div>
-        ${extras.length ? `<div class="list">${extras.map(x => `<div class="item"><div class="ic">${icon(x.type === 'bg' ? 'drop' : x.type === 'ins' ? 'syringe' : 'food')}</div>
+        ${extras.length ? `<div class="list">${extras.map(x => `<div class="item">${x.type === 'bg' ? tile('drop', 'glu', 'sm') : x.type === 'ins' ? tile('pen', 'ins', 'sm') : tile('food', 'food', 'sm')}
           <div class="tx"><b>${x.type === 'bg' ? C.fmt1(x.v) + ' mmol/l' : x.type === 'ins' ? C.fmtN(x.v, 1) + ' j' : C.fmtN(x.v, 0) + ' g UH'}</b><span>${esc(x.t || '')} · ${esc(x.note || (x.type === 'bg' ? 'dodatno merenje' : ''))}</span></div>
           <button class="icon-btn" data-del="${x.id}" aria-label="Obriši">${icon('trash')}</button></div>`).join('')}</div>` : '<p class="small muted" style="margin:0">Nema dodatnih unosa. Ovde idu merenja van termina, vanredne doze i užine.</p>'}
         <div class="btn-row" style="margin-top:10px"><button class="btn sm" data-addins>+ Vanredna doza</button><button class="btn sm" data-adduh>+ Užina (UH)</button></div>
@@ -407,6 +425,21 @@ export function openDay(date) {
 // =====================================================================
 // NAMIRNICE (Tabela 4) — računanje UH obroka
 // =====================================================================
+function foodOf(item) {
+  return G.FOODS.find(x => x.id === item.id) || st().foods.find(x => x.id === item.id) || { name: item.n, cat: 'Moje namirnice' };
+}
+// Najčešće birane namirnice (iz dnevnika), dopunjene uobičajenim izborom
+const DEFAULT_QUICK = ['Beli hleb', 'Jabuka', 'Banana', 'Punomasno mleko (3,2%)', 'Testenina kuvana', 'Krompir pečen ili kuvan', 'Jogurt 3,2% mlečne masti', 'Pomorandža'];
+function frequentFoods(n = 8) {
+  const count = new Map();
+  for (const d of Object.values(st().days)) {
+    for (const e of Object.values(d.uh || {})) for (const i of (e && e.items) || []) if (!i.custom) count.set(i.id, (count.get(i.id) || 0) + 1);
+  }
+  const out = [...count.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => G.FOODS.find(x => x.id === id)).filter(Boolean);
+  for (const nm of DEFAULT_QUICK) { const x = G.FOODS.find(y => y.name === nm); if (x && !out.includes(x)) out.push(x); }
+  return out.slice(0, n);
+}
+
 export function openFoods({ items = [], onDone = null } = {}) {
   // u sačuvanim stavkama uh = ukupno; ovde radimo sa UH po porciji
   const sel = new Map(items.map(i => [i.id, { ...i, uh: i.custom ? i.uh : (i.per ?? i.uh / (i.q || 1)) }]));
@@ -420,16 +453,17 @@ export function openFoods({ items = [], onDone = null } = {}) {
     let html = `
       <div style="position:sticky;top:58px;z-index:2;background:var(--bg);padding-bottom:6px">
         <input class="input" type="search" name="q" placeholder="Pretraga namirnica…" value="${esc(q)}" autocomplete="off">
-        <div class="chips" style="margin-top:8px"><button class="chip ${!cat ? 'on' : ''}" data-cat="">Sve</button>${cats.map(c => `<button class="chip ${cat === c ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+        <div class="chips" style="margin-top:8px"><button class="chip ${!cat ? 'on' : ''}" data-cat="">Sve</button>${cats.map(c => `<button class="chip ${cat === c ? 'on' : ''}" data-cat="${esc(c)}"><span class="ce">${(FOOD_CAT[c] || {}).e || ''}</span>${esc(c)}</button>`).join('')}</div>
       </div>
       <button class="btn soft block" data-custom>${icon('file')} Sa deklaracije (UH na 100 g)</button>`;
     let lastCat = null;
     for (const f of list) {
-      if (f.cat !== lastCat) { html += `<div class="cat-h">${esc(f.cat)}</div>`; lastCat = f.cat; }
+      if (f.cat !== lastCat) { html += `<div class="cat-h"><span class="ce">${(FOOD_CAT[f.cat] || {}).e || ''}</span>${esc(f.cat)}<small>${list.filter(x => x.cat === f.cat).length}</small></div>`; lastCat = f.cat; }
       const s = sel.get(f.id);
       html += `<div class="food ${s ? 'sel' : ''}">
-        <div class="tx"><b>${esc(f.name)}</b><span>${esc(f.measure)}${f.qty ? ' · ' + esc(f.qty) : ''} = <b>${f.uh} g UH</b></span></div>
-        ${onDone ? `<div class="qty"><button data-dec="${f.id}" aria-label="Manje">−</button><span class="q">${s ? C.fmtN(s.q, 1) : '0'}</span><button data-inc="${f.id}" aria-label="Više">+</button></div>` : `<div class="uh">${f.uh} g</div>`}
+        ${foodTile(f)}
+        <div class="tx"><b>${esc(f.name)}</b><span>${esc(f.measure)}${f.qty ? ' · ' + esc(f.qty) : ''}</span></div>
+        ${onDone ? `<div class="uh-col"><span class="uhb">${f.uh} g</span><div class="qty"><button data-dec="${f.id}" aria-label="Manje">−</button><span class="q">${s ? C.fmtN(s.q, 1) : '0'}</span><button data-inc="${f.id}" aria-label="Više">+</button></div></div>` : `<span class="uhb">${f.uh} g UH</span>`}
       </div>`;
     }
     if (!list.length) html += '<p class="muted small">Nema rezultata.</p>';
@@ -608,7 +642,7 @@ export function openNotify() {
       </section>
       <section class="card">
         <h2>Raspored</h2>
-        <div class="list">${plan.sort((a, b) => a.at - b.at).map(r => `<div class="item"><div class="ic">${icon('bell')}</div><div class="tx"><b>${String(Math.floor(r.at / 60) % 24).padStart(2, '0')}:${String(r.at % 60).padStart(2, '0')} — ${esc(r.title)}</b><span>${esc(r.body)}</span></div></div>`).join('')}</div>
+        <div class="list">${plan.sort((a, b) => a.at - b.at).map(r => `<div class="item">${tile('bell', 'bell', 'sm')}<div class="tx"><b>${String(Math.floor(r.at / 60) % 24).padStart(2, '0')}:${String(r.at % 60).padStart(2, '0')} — ${esc(r.title)}</b><span>${esc(r.body)}</span></div></div>`).join('')}</div>
         <div class="btn-row" style="margin-top:10px"><button class="btn sm" data-test>${icon('bell')} Probno obaveštenje</button></div>
       </section>
       <section class="card stack">

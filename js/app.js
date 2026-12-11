@@ -5,9 +5,9 @@ import * as C from './calc.js';
 import * as N from './notify.js';
 import * as CH from './charts.js';
 import * as SH from './sheets.js';
-import { esc, icon, toast, openSheet, longDate, shortDate, numDate, ago, relDay, MONTHS, DAYS_SHORT, $, $$ } from './ui.js';
+import { esc, icon, tile, toast, openSheet, longDate, shortDate, numDate, ago, relDay, MONTHS, DAYS_SHORT, $, $$ } from './ui.js';
 
-export const VERSION = '1.0';
+export const VERSION = '1.1';
 S.load();
 const st = () => S.get();
 const isBolus = d => d && (d.kind === 'kratko' || d.kind === 'brzo');
@@ -144,11 +144,11 @@ function viewToday() {
     </section>
     <section class="card">
       <div class="card-head"><h2>Brzi alati</h2></div>
-      <div class="grid2">
-        <button class="btn" data-q="foods">${icon('food')} Namirnice (UH)</button>
-        <button class="btn" data-q="extra">${icon('syringe')} Vanredna doza</button>
-        <button class="btn" data-q="hipo">${icon('candy')} Hipoglikemija</button>
-        <button class="btn" data-q="bolest">${icon('thermo')} Bolest / ketoni</button>
+      <div class="qgrid">
+        <button class="qtool" data-q="foods">${tile('apple', 'food')}<b>Namirnice</b><span>Tabela 4 · ugljeni hidrati</span></button>
+        <button class="qtool" data-q="extra">${tile('pen', 'ins')}<b>Vanredna doza</b><span>korekcija bez obroka</span></button>
+        <button class="qtool" data-q="hipo">${tile('dropLow', 'hypo')}<b>Hipoglikemija</b><span>šta uraditi odmah</span></button>
+        <button class="qtool" data-q="bolest">${tile('thermo', 'sick')}<b>Bolest i ketoni</b><span>Tabela 6 · dodatni insulin</span></button>
       </div>
     </section>
     <p class="footer-note">TableData ${VERSION} · pomoć u vođenju dnevnika i računanju prema vodiču; odluku o dozi donosite vi u dogovoru sa lekarom.</p>`;
@@ -178,20 +178,25 @@ function mealRow(d, day, next) {
   const postSlot = { naste: 'posleDor', preRuc: 'posleRuc', preVec: 'posleVec' }[d.slot];
   const i = day.ins[d.id], u = day.uh[d.id];
   const isNext = next && next.id === d.id;
-  const insChip = i && i.v != null
-    ? `<span class="v-chip ${isBolus(d) ? 'bolus' : 'basal'}">${icon('syringe', 'ic-inline')}${C.fmtN(C.num(i.v), 1)} j</span>`
-    : `<span class="v-chip empty">${icon('syringe', 'ic-inline')}${d.dose != null ? d.dose + ' ± ' + d.range : '–'} j</span>`;
-  return `<button class="meal ${isNext ? 'next' : ''}" data-meal="${d.slot}">
-    <div class="time">${esc(d.time)}<small>${isNext ? 'sledeće' : ''}</small></div>
-    <div><div class="top"><b>${esc(d.meal || d.label)}</b><span class="small muted">${esc(d.insulin)}</span></div>
-      <div class="vals">${bgChip(day, d.slot, d.meal ? 'pre' : 'mereno')}${insChip}${u && u.v ? `<span class="v-chip uh">${C.fmtN(C.num(u.v), 0)} g UH</span>` : ''}${postSlot ? bgChip(day, postSlot, 'posle') : ''}</div></div>
+  const given = i && i.v != null;
+  const insChip = given
+    ? `<span class="v-chip ${isBolus(d) ? 'bolus' : 'basal'}">${icon('pen', 'ic-inline')}${C.fmtN(C.num(i.v), 1)} j</span>`
+    : `<span class="v-chip empty">${icon('pen', 'ic-inline')}${d.dose != null ? d.dose + ' ± ' + d.range : '–'} j</span>`;
+  const m = C.toMin(d.time);
+  const [ic, tone] = m < 660 ? ['sunrise', 'sun'] : m < 960 ? ['sun', 'food'] : m < 1260 ? ['sunset', 'eve'] : ['moon', 'night'];
+  return `<button class="meal ${isNext ? 'next' : ''} ${given ? 'done' : ''}" data-meal="${d.slot}">
+    ${tile(ic, tone)}
+    <div class="mb"><div class="top"><b>${esc(d.meal || d.label)}</b><span class="tm">${esc(d.time)}</span></div>
+      <div class="sub">${esc(d.insulin)}${isNext ? ' · <em>sledeće</em>' : given ? ' · <em class="ok">dato</em>' : ''}</div>
+      <div class="vals">${bgChip(day, d.slot, d.meal ? 'pre' : 'mereno')}${insChip}${u && u.v ? `<span class="v-chip uh">${icon('food', 'ic-inline')}${C.fmtN(C.num(u.v), 0)} g UH</span>` : ''}${postSlot ? bgChip(day, postSlot, 'posle') : ''}</div></div>
   </button>`;
 }
 function nightRow(day) {
   const extras = day.extra.filter(x => !x.del);
   return `<button class="meal" data-meal="noc">
-    <div class="time">${icon('moon', 'ic-inline')}<small>noć</small></div>
-    <div><div class="top"><b>U toku noći</b><span class="small muted">${extras.length ? extras.length + ' dodatno' : ''}</span></div>
+    ${tile('moonStar', 'night')}
+    <div class="mb"><div class="top"><b>U toku noći</b><span class="tm">00–06</span></div>
+      <div class="sub">noćno merenje${extras.length ? ' · ' + extras.length + ' dodatno' : ''}</div>
       <div class="vals">${bgChip(day, 'noc', 'noć')}${extras.map(x => `<span class="v-chip ${x.type === 'ins' ? 'bolus' : x.type === 'uh' ? 'uh' : ''}">${esc(x.t || '')} ${x.type === 'bg' ? C.fmt1(x.v) : x.type === 'ins' ? '+' + C.fmtN(x.v, 1) + ' j' : C.fmtN(x.v, 0) + ' g'}</span>`).join('')}</div></div>
   </button>`;
 }
@@ -400,7 +405,8 @@ function viewMore() {
   const th = st().therapy;
   const tdd = C.schemeTotal(th);
   const theme = st().settings.theme || 'auto';
-  const item = (key, ic, title, sub) => `<button class="item" data-open="${key}"><span class="ic">${icon(ic)}</span><span class="tx"><b>${title}</b><span>${sub}</span></span>${icon('right', 'chev')}</button>`;
+  const TONE = { terapija: 'ther', notify: 'bell', backup: 'safe', guide: 'guide', foods: 'food', hipo: 'hypo', bolest: 'sick', install: 'slate' };
+  const item = (key, ic, title, sub) => `<button class="item" data-open="${key}">${tile(ic, TONE[key])}<span class="tx"><b>${title}</b><span>${sub}</span></span>${icon('right', 'chev')}</button>`;
   $('#view').innerHTML = `
     <section class="card">
       <div style="display:flex;align-items:center;gap:14px">
@@ -410,13 +416,13 @@ function viewMore() {
     </section>
     <section class="card"><div class="list">
       ${item('terapija', 'sliders', 'Terapija i proračun', 'Šema lekara, ciljna glikemija, pravila 83 i 500')}
-      ${item('notify', 'bell', 'Obaveštenja i podsetnici', st().settings.notify.enabled ? 'Uključeno' : 'Isključeno · kalendar (.ics)')}
+      ${item('notify', 'bellRing', 'Obaveštenja i podsetnici', st().settings.notify.enabled ? 'Uključeno' : 'Isključeno · kalendar (.ics)')}
       ${item('backup', 'shield', 'Rezervna kopija i prenos', st().settings.lastBackup ? 'Poslednja: ' + shortDate(st().settings.lastBackup.slice(0, 10)) : 'Još nije napravljena')}
     </div></section>
     <section class="card"><div class="list">
       ${item('guide', 'book', 'Vodič — tabele i pravila', 'Korekcija, UH, ciljevi, tipovi insulina')}
-      ${item('foods', 'food', 'Tabela 4 — namirnice', 'Sadržaj ugljenih hidrata, UH jedinice')}
-      ${item('hipo', 'candy', 'Hipoglikemija', 'Simptomi i postupak po stepenu')}
+      ${item('foods', 'apple', 'Tabela 4 — namirnice', 'Sadržaj ugljenih hidrata, UH jedinice')}
+      ${item('hipo', 'dropLow', 'Hipoglikemija', 'Simptomi i postupak po stepenu')}
       ${item('bolest', 'thermo', 'Bolest i ketoni', 'Tabela 6 — dodatni insulin')}
     </div></section>
     <section class="card">
@@ -424,7 +430,7 @@ function viewMore() {
       <div class="seg" data-seg="theme">${[['auto', 'Automatski'], ['light', 'Svetla'], ['dark', 'Tamna']].map(([v, l]) => `<button data-v="${v}" class="${theme === v ? 'on' : ''}">${l}</button>`).join('')}</div>
     </section>
     <section class="card"><div class="list">
-      ${item('install', 'phone', 'Instalacija na telefon', N.standalone() ? 'Instalirano' : 'Dodaj na početni ekran')}
+      ${item('install', 'install', 'Instalacija na telefon', N.standalone() ? 'Instalirano' : 'Dodaj na početni ekran')}
     </div></section>
     <section class="card doc">
       <h2>O aplikaciji</h2>
