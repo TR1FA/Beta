@@ -9,12 +9,13 @@ Privatno (nije u repozitorijumu), folder %USERPROFILE%\\.tabledata\\:
 Komande:
   py tools/server.py setup             sve: šema, tajne, funkcija, cron, nalozi, js/config.js
   py tools/server.py deploy            samo funkcija „push"
+  py tools/server.py schema            samo šema baze (bezbedno ponoviti, podaci ostaju)
   py tools/server.py users             spisak naloga
   py tools/server.py password <ime>    nova privremena šifra
   py tools/server.py tick              ručno pokreni minutnu proveru
   py tools/server.py logs              poslednji zapisi funkcije
   py tools/server.py sql "<upit>"      SQL upit
-  py tools/server.py wipe --yes        obriši test podatke (dnevnik, dokumenti, aktivnost)
+  py tools/server.py wipe --yes        obriši SVE podatke (dnevnik, šemu terapije, aktivnost) — nalozi ostaju
 """
 import base64, json, os, pathlib, secrets, sys, time, unicodedata, urllib.error, urllib.request, uuid
 
@@ -306,6 +307,9 @@ def main():
     url = f'https://{s["ref"]}.supabase.co'
     if cmd == 'deploy':
         deploy(s['ref'])
+    elif cmd == 'schema':
+        sql((ROOT / 'supabase' / 'schema.sql').read_text(encoding='utf-8'))
+        print('Šema baze je ažurirana.')
     elif cmd == 'users':
         for r in sql('select m.name, m.role, m.last_seen, (select count(*) from public.push_subs p where p.member_id = m.id) as uredjaja from public.members m order by m.created_at'):
             print(f"  {r['name']:<12} {r['role']:<6} uređaja: {r['uredjaja']}  poslednji put: {r['last_seen'] or '-'}")

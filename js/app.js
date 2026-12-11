@@ -9,7 +9,7 @@ import * as cloud from './cloud.js';
 import * as F from './family.js';
 import { esc, icon, tile, toast, openSheet, longDate, shortDate, numDate, ago, relDay, MONTHS, DAYS_SHORT, $, $$ } from './ui.js';
 
-export const VERSION = '2.1';
+export const VERSION = '2.2';
 S.load();
 const st = () => S.get();
 const isBolus = d => d && (d.kind === 'kratko' || d.kind === 'brzo');

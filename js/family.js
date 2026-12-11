@@ -26,7 +26,7 @@ function when(iso) {
   if (d.toDateString() === y.toDateString()) return 'juče ' + hm;
   return `${d.getDate()}.${d.getMonth() + 1}. ${hm}`;
 }
-const KIND = { alarm: ['dropLow', 'hypo'], entry: ['edit', 'ther'], missed: ['clock', 'sick'], nudge: ['bellRing', 'bell'], reminder: ['timer', 'ins'], test: ['check', 'good'] };
+const KIND = { alarm: ['dropLow', 'hypo'], entry: ['edit', 'ther'], missed: ['clock', 'sick'], nudge: ['bellRing', 'bell'], reminder: ['timer', 'ins'], test: ['check', 'good'], summary: ['chart', 'guide'] };
 export function activityList(items, n = 20) {
   if (!items.length) return '<p class="small muted" style="margin:0">Još nema aktivnosti. Ovde se vide unosi, alarmi i podsetnici.</p>';
   return `<div class="feed">${items.slice(0, n).map(a => {
@@ -114,9 +114,9 @@ export function openNewPassword(locked = false) {
 
 // ---------------------------------------------------------------- push
 const ROLE_PUSH = {
-  unos: 'Stižu ti podsetnici za doze i merenje posle obroka, i poruke od porodice.',
-  prati: 'Stižu ti alarmi (nizak ili visok šećer, ketoni) i upozorenje kad doza nije upisana na vreme.',
-  admin: 'Stiže ti sve: podsetnici, alarmi, propušteni unosi i svaki novi unos (za testiranje).',
+  unos: 'Stižu ti podsetnici za doze, merenje posle obroka, ponovno merenje 15 min posle hipoglikemije i poruke od porodice.',
+  prati: 'Stižu ti alarmi (nizak ili visok šećer, ketoni, nema kontrole posle hipoglikemije), upozorenje kad doza nije upisana na vreme i večernji sažetak u 21 h.',
+  admin: 'Stiže ti sve: podsetnici, alarmi, propušteni unosi, večernji sažetak i svaki novi unos (za testiranje).',
 };
 export function offerPush() {
   const me = cloud.member();
@@ -177,11 +177,13 @@ export function openFamily() {
     const stTxt = { ok: 'sinhronizovano', sync: 'sinhronizacija…', offline: 'bez interneta — šalje se kad se povežeš', error: 'greška u sinhronizaciji', off: '' }[st];
     const pushTxt = { on: 'Uključeno na ovom telefonu', off: 'Isključeno na ovom telefonu', denied: 'Blokirano u podešavanjima telefona', unsupported: 'Nije podržano u ovom pregledaču' }[ps];
     const toggles = [
-      ['reminders', 'Podsetnici za doze i merenja', 'U vreme doze i 2 h posle obroka', me.role !== 'prati'],
-      ['alarms', 'Alarmi', 'Nizak (ispod 4) ili visok (14+) šećer, ketoni', true],
+      ['reminders', 'Podsetnici za doze i merenja', 'U vreme doze, 2 h posle obroka i 15 min posle hipoglikemije', me.role !== 'prati'],
+      ['alarms', 'Alarmi', 'Nizak (ispod 4) ili visok (14+) šećer, ketoni, nema kontrole posle hipoglikemije', true],
       ['missed', 'Propušten unos', 'Doza nije upisana 1 h posle termina', me.role !== 'unos'],
+      ['summary', 'Večernji sažetak', 'U 21 h: merenja, prosek, doze, hipoglikemije', me.role !== 'unos'],
       ['every', 'Svaki novi unos', 'Kratak pregled posle svakog upisa', me.role !== 'unos'],
     ].filter(t => t[3]);
+    const q = p.quiet;
     sh.setBody(`
       <section class="card acct">
         <div class="acct-row">${avatar(me, 'lg')}<div class="tx"><b>${esc(me.name)}</b><span>${esc(cloud.ROLE[me.role])} · <i class="sdot s-${st}"></i>${stTxt}</span></div></div>
@@ -192,6 +194,13 @@ export function openFamily() {
         <p class="small muted" style="margin-top:0">${pushTxt}. ${ROLE_PUSH[me.role]}</p>
         <div class="btn-row">${ps === 'on' ? `<button class="btn sm" data-test>${icon('bell')} Probno obaveštenje</button><button class="btn sm" data-poff>Isključi</button>` : ps === 'off' ? `<button class="btn primary sm" data-pon>${icon('bell')} Uključi obaveštenja</button>` : ''}</div>
         <div class="toggles">${toggles.map(([k, t, s]) => `<label class="setting"><div class="tx"><b>${t}</b><span>${s}</span></div><span class="toggle"><input type="checkbox" data-pref="${k}" ${p[k] ? 'checked' : ''}><span></span></span></label>`).join('')}</div>
+        <div class="quiet">
+          <label class="setting"><div class="tx"><b>${icon('moon', 'ic-inline')} Tihi sati</b><span>Tada stižu samo hitna obaveštenja: nizak šećer, hipoglikemija i kontrola posle nje, umereni i veliki ketoni. Ostalo stiže kad prođu, u jednom zbirnom obaveštenju.</span></div><span class="toggle"><input type="checkbox" data-quiet ${q.on ? 'checked' : ''}><span></span></span></label>
+          <div class="grid2 quiet-times" ${q.on ? '' : 'hidden'}>
+            <label class="field"><span>Od</span><input class="input" type="time" data-qfrom value="${esc(q.from)}"></label>
+            <label class="field"><span>Do</span><input class="input" type="time" data-qto value="${esc(q.to)}"></label>
+          </div>
+        </div>
       </section>
       <section class="card">
         <div class="card-head"><h2>${tile('users', 'fam', 'xs')} Porodica</h2>${me.role !== 'unos' ? `<button class="link" data-nudge>${icon('bellRing', 'ic-inline')} Podseti</button>` : ''}</div>
@@ -224,6 +233,15 @@ export function openFamily() {
       const np = { ...(me.prefs || {}), [c.dataset.pref]: c.checked };
       try { await cloud.savePrefs(np); toast('Sačuvano.'); } catch (x) { c.checked = !c.checked; toast(x.message); }
     });
+    const qOn = $('[data-quiet]', b), qFrom = $('[data-qfrom]', b), qTo = $('[data-qto]', b);
+    const saveQuiet = async () => {
+      const nq = { on: qOn.checked, from: qFrom.value || '23:00', to: qTo.value || '07:00' };
+      $('.quiet-times', b).hidden = !nq.on;
+      if (nq.on && nq.from === nq.to) { toast('Početak i kraj tihih sati moraju da se razlikuju.'); return; }
+      try { await cloud.savePrefs({ ...(me.prefs || {}), quiet: nq }); toast(nq.on ? `Tihi sati: ${nq.from}–${nq.to}.` : 'Tihi sati isključeni.'); }
+      catch (x) { toast(x.message); }
+    };
+    qOn.onchange = saveQuiet; qFrom.onchange = saveQuiet; qTo.onchange = saveQuiet;
     const nb = $('[data-nudge]', b);
     if (nb) nb.onclick = () => openNudge();
   }

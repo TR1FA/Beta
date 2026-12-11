@@ -56,6 +56,16 @@ create index if not exists activity_at on public.activity (at desc);
 -- Interno: jednom poslata obaveštenja i tajne vrednosti za okidače (nedostupno aplikaciji)
 create table if not exists public.sent_log (key text primary key, at timestamptz not null default now());
 create table if not exists public.app_secrets (name text primary key, value text not null);
+-- Obaveštenja zadržana tokom tihih sati (stižu zbirno kad tihi sati prođu)
+create table if not exists public.push_held (
+  id bigint generated always as identity primary key,
+  member_id uuid not null references public.members(id) on delete cascade,
+  at timestamptz not null default now(),
+  kind text,
+  title text not null,
+  body text
+);
+create index if not exists push_held_member on public.push_held (member_id);
 
 -- Uloga prijavljenog korisnika (null = nije član)
 create or replace function public.beta_role() returns text
@@ -84,6 +94,7 @@ alter table public.push_subs enable row level security;
 alter table public.activity enable row level security;
 alter table public.sent_log enable row level security;
 alter table public.app_secrets enable row level security;
+alter table public.push_held enable row level security;
 
 drop policy if exists members_read on public.members;
 create policy members_read on public.members for select to authenticated using (public.beta_role() is not null);
@@ -112,7 +123,7 @@ create policy subs_own on public.push_subs for all to authenticated using (membe
 drop policy if exists activity_read on public.activity;
 create policy activity_read on public.activity for select to authenticated using (public.beta_role() is not null);
 
-revoke all on public.sent_log, public.app_secrets from anon, authenticated;
+revoke all on public.sent_log, public.app_secrets, public.push_held from anon, authenticated;
 revoke all on public.members, public.days, public.docs, public.push_subs, public.activity from anon;
 
 -- Promena dana → funkcija „push" (alarmi i obaveštenja porodici)

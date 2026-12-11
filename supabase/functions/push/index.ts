@@ -1,6 +1,7 @@
 // Beta — server za obaveštenja (Supabase Edge Function „push").
 //   type=day   (okidač baze pri svakoj izmeni dana)  → alarmi i obaveštenja porodici
-//   type=tick  (pg_cron svakog minuta)               → podsetnici za doze, propušteni unosi, merenje posle obroka
+//   type=tick  (pg_cron svakog minuta)               → podsetnici za doze, propušteni unosi, merenje posle obroka,
+//                                                       kontrola posle hipoglikemije, večernji sažetak, jutarnji zbir tihih sati
 //   type=nudge (član porodice iz aplikacije)          → „Podseti" pacijenta
 //   type=test  (član iz aplikacije)                   → probno obaveštenje na sopstvene uređaje
 import { send, type Vapid } from './webpush.ts';
@@ -41,13 +42,24 @@ async function db(path: string, init: { method?: string; body?: unknown; prefer?
   return t ? JSON.parse(t) : null;
 }
 
-interface Member { id: string; name: string; role: 'unos' | 'prati' | 'admin'; prefs: Record<string, boolean> | null }
+interface Quiet { on?: boolean; from?: string; to?: string }
+interface Member { id: string; name: string; role: 'unos' | 'prati' | 'admin'; prefs: (Record<string, unknown> & { quiet?: Quiet }) | null }
 const DEF: Record<string, Record<string, boolean>> = {
-  unos: { reminders: true, alarms: false, missed: false, every: false, nudges: true },
-  prati: { reminders: false, alarms: true, missed: true, every: false, nudges: false },
-  admin: { reminders: true, alarms: true, missed: true, every: true, nudges: true },
+  unos: { reminders: true, alarms: false, missed: false, every: false, nudges: true, summary: false },
+  prati: { reminders: false, alarms: true, missed: true, every: false, nudges: false, summary: true },
+  admin: { reminders: true, alarms: true, missed: true, every: true, nudges: true, summary: true },
 };
 const pref = (m: Member, k: string) => (m.prefs && k in m.prefs ? !!m.prefs[k] : !!(DEF[m.role] || {})[k]);
+// Sat (u testovima se pomera promenljivom BETA_TEST_NOW; na serveru je nema)
+const clock = () => { const t = Deno.env.get('BETA_TEST_NOW'); return t ? new Date(t) : new Date(); };
+// Tihi sati: ne-hitna obaveštenja se čuvaju i ujutro stižu kao jedno zbirno
+function inQuiet(m: Member, min: number) {
+  const q = m.prefs && m.prefs.quiet;
+  if (!q || !q.on) return false;
+  const a = toMin(q.from), b = toMin(q.to);
+  if (a === null || b === null || a === b) return false;
+  return a < b ? min >= a && min < b : min >= a || min < b;
+}
 
 async function memberFromRequest(req: Request): Promise<Member | null> {
   const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
@@ -61,9 +73,13 @@ async function memberFromRequest(req: Request): Promise<Member | null> {
 
 // ---------------- slanje ----------------
 interface Msg { title: string; body: string; tag?: string; url?: string; kind: string }
-async function deliver(targets: Member[], msg: Msg, opts: { urgency?: 'normal' | 'high'; ttl?: number } = {}) {
-  const ids = [...new Set(targets.map(m => m.id))];
-  if (!ids.length) return { devices: 0, sent: 0, failed: 0 };
+async function deliver(targets: Member[], msg: Msg, opts: { urgency?: 'normal' | 'high'; ttl?: number; critical?: boolean } = {}) {
+  const uniq = [...new Map(targets.map(m => [m.id, m])).values()];
+  const nowMin = local().min;
+  const held = opts.critical ? [] : uniq.filter(m => inQuiet(m, nowMin));
+  if (held.length) await db('push_held', { method: 'POST', body: held.map(m => ({ member_id: m.id, kind: msg.kind, title: msg.title, body: msg.body })), prefer: 'return=minimal' });
+  const ids = uniq.filter(m => !held.includes(m)).map(m => m.id);
+  if (!ids.length) return { devices: 0, sent: 0, failed: 0, held: held.length };
   const subs = await db(`push_subs?member_id=in.(${ids.join(',')})&select=*`);
   let sent = 0, failed = 0;
   const errors: string[] = [];
@@ -81,7 +97,7 @@ async function deliver(targets: Member[], msg: Msg, opts: { urgency?: 'normal' |
     } catch (e) { failed++; errors.push(String(e)); }
   }));
   if (errors.length) console.log('push greške:', errors.join(' | '));
-  return { devices: subs.length, sent, failed, errors };
+  return { devices: subs.length, sent, failed, errors, held: held.length };
 }
 async function log(member: string | null, kind: string, title: string, body: string, data: unknown = null) {
   await db('activity', { method: 'POST', body: { member_id: member, kind, title, body, data }, prefer: 'return=minimal' });
@@ -93,7 +109,7 @@ async function once(key: string): Promise<boolean> {
 }
 
 // ---------------- pomoćno ----------------
-function local(d = new Date()) {
+function local(d = clock()) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
     .formatToParts(d).map(x => [x.type, x.value]));
   const hh = p.hour === '24' ? '00' : p.hour;
@@ -110,6 +126,26 @@ const SLOT: Record<string, string> = {
 };
 const KET: Record<string, string> = { trag: 'u tragu', mali: 'mali (+)', umer: 'umereni (++)', velik: 'veliki (+++)' };
 const patientName = (ms: Member[]) => (ms.find(m => m.role === 'unos') || { name: 'Pacijent' }).name;
+const plural = (n: number, one: string, many: string) => (n % 10 === 1 && n % 100 !== 11 ? one : many);
+const SUMMARY_AT = 21 * 60;
+
+// Sva merenja jednog dana (termini + dodatna) sa vremenom u minutima; off = −1440 za juče
+interface Pt { key: string; date: string; v: number; t: string; abs: number; entered: number | null }
+// deno-lint-ignore no-explicit-any
+function readingsOf(day: any, date: string, off: number, absOf: (ms?: number) => number | null): Pt[] {
+  const out: Pt[] = [];
+  for (const [slot, e] of Object.entries(day.bg || {}) as [string, { v: unknown; t?: string; u?: number }][]) {
+    const v = num(e && e.v), m = toMin(e && e.t);
+    if (v === null || m === null) continue;
+    out.push({ key: `${date}:${slot}:${v}`, date, v, t: e.t!, abs: m + off, entered: absOf(e.u) });
+  }
+  for (const x of (day.extra || []) as { id: string; type: string; v: unknown; t?: string; u?: number; del?: number }[]) {
+    const v = num(x.v), m = toMin(x.t);
+    if (x.del || x.type !== 'bg' || v === null || m === null) continue;
+    out.push({ key: `${date}:x:${x.id}`, date, v, t: x.t!, abs: m + off, entered: absOf(x.u) });
+  }
+  return out;
+}
 
 // ---------------- 1) izmena dana ----------------
 // deno-lint-ignore no-explicit-any
@@ -123,13 +159,14 @@ async function onDay(b: { date: string; by: string | null; old: any; new: any })
   const doses = ((await db('docs?id=eq.therapy&select=data'))[0]?.data?.doses || []) as { id: string; insulin: string; meal?: string; label: string }[];
 
   const lines: string[] = [];
-  const alarms: { title: string; body: string; tag: string; level: string }[] = [];
+  // crit = stiže i u tihim satima
+  const alarms: { title: string; body: string; tag: string; level: string; crit: boolean }[] = [];
   const bgEvent = (slot: string, v: number, t?: string) => {
     lines.push(`${f1(v)} ${SLOT[slot] || slot}`);
     const at = t ? ` u ${t}` : '';
-    if (v < 3.5) alarms.push({ level: 'hipo', tag: `bg-${b.date}-${slot}`, title: `🔴 ${who}: hipoglikemija ${f1(v)} mmol/l`, body: `Izmereno ${SLOT[slot] || ''}${at}. Proverite da li je uzeo šećer i javite se.` });
-    else if (v < 4) alarms.push({ level: 'nisko', tag: `bg-${b.date}-${slot}`, title: `🟠 ${who}: nizak šećer ${f1(v)} mmol/l`, body: `Izmereno ${SLOT[slot] || ''}${at}. Ispod cilja (4,0).` });
-    else if (v >= 14) alarms.push({ level: 'visok', tag: `bg-${b.date}-${slot}`, title: `🟠 ${who}: visok šećer ${f1(v)} mmol/l`, body: `Izmereno ${SLOT[slot] || ''}${at}. Na 14 i više treba izmeriti ketone u urinu.` });
+    if (v < 3.5) alarms.push({ level: 'hipo', crit: true, tag: `bg-${b.date}-${slot}`, title: `🔴 ${who}: hipoglikemija ${f1(v)} mmol/l`, body: `Izmereno ${SLOT[slot] || ''}${at}. Proverite da li je uzeo šećer i javite se.` });
+    else if (v < 4) alarms.push({ level: 'nisko', crit: true, tag: `bg-${b.date}-${slot}`, title: `🟠 ${who}: nizak šećer ${f1(v)} mmol/l`, body: `Izmereno ${SLOT[slot] || ''}${at}. Ispod cilja (4,0).` });
+    else if (v >= 14) alarms.push({ level: 'visok', crit: false, tag: `bg-${b.date}-${slot}`, title: `🟠 ${who}: visok šećer ${f1(v)} mmol/l`, body: `Izmereno ${SLOT[slot] || ''}${at}. Na 14 i više treba izmeriti ketone u urinu.` });
   };
   for (const [slot, e] of Object.entries(nw.bg || {}) as [string, { v: unknown; t?: string }][]) {
     const v = num(e && e.v);
@@ -154,7 +191,7 @@ async function onDay(b: { date: string; by: string | null; old: any; new: any })
   const k = nw.misc?.ketoni?.v, ko = old.misc?.ketoni?.v;
   if (k && k !== ko && k !== 'neg') {
     lines.push(`ketoni ${KET[k] || k}`);
-    if (k === 'umer' || k === 'velik' || k === 'mali') alarms.push({ level: 'ketoni', tag: `ket-${b.date}`, title: `⚠️ ${who}: ketoni u urinu — ${KET[k]}`, body: 'Pogledajte Tabelu 6 u aplikaciji (dodatni insulin) i javite se lekaru ako ketoni rastu.' });
+    if (k === 'umer' || k === 'velik' || k === 'mali') alarms.push({ level: 'ketoni', crit: k !== 'mali', tag: `ket-${b.date}`, title: `⚠️ ${who}: ketoni u urinu — ${KET[k]}`, body: 'Pogledajte Tabelu 6 u aplikaciji (dodatni insulin) i javite se lekaru ako ketoni rastu.' });
   }
   if (!lines.length) return { events: 0 };
   // ako nije upisao sam pacijent, porodica vidi ko jeste
@@ -164,7 +201,7 @@ async function onDay(b: { date: string; by: string | null; old: any; new: any })
   const notAuthor = (m: Member) => !author || m.id !== author.id || m.role === 'admin';
   const out: Record<string, unknown> = {};
   for (const a of alarms) {
-    out[a.tag] = await deliver(members.filter(m => pref(m, 'alarms') && notAuthor(m)), { title: a.title, body: a.body, tag: a.tag, kind: 'alarm' }, { urgency: 'high' });
+    out[a.tag] = await deliver(members.filter(m => pref(m, 'alarms') && notAuthor(m)), { title: a.title, body: a.body, tag: a.tag, kind: 'alarm' }, { urgency: 'high', critical: a.crit });
     await log(b.by, 'alarm', a.title, a.body, { date: b.date, level: a.level });
   }
   const summary = `${who}: ${lines.join(' · ')}`;
@@ -222,10 +259,67 @@ async function onTick() {
       done.push('post ' + post);
     }
   }
+  // kontrola posle hipoglikemije: pacijentu posle 15 min „izmeri ponovo",
+  // porodici posle 30 min ako i dalje nema novog merenja (računa se od merenja ili od upisa, šta je kasnije)
+  const yday = addDays(now.date, -1);
+  const dayY = (await db(`days?date=eq.${yday}&select=data`))[0]?.data || {};
+  const absOf = (ms?: number) => { if (!ms) return null; const l = local(new Date(ms)); return l.date === now.date ? l.min : l.date === yday ? l.min - 1440 : null; };
+  const pts = [...readingsOf(dayY, yday, -1440, absOf), ...readingsOf(day, now.date, 0, absOf)];
+  for (const r of pts) {
+    if (r.v >= 3.5 || pts.some(x => x.abs > r.abs)) continue;
+    const base = Math.max(r.abs, r.entered ?? r.abs);
+    if (now.min >= base + 15 && now.min < base + 40 && await once(`hre:${r.key}`)) {
+      await deliver(members.filter(m => m.role === 'unos' || (m.role === 'admin' && pref(m, 'reminders'))),
+        { title: '🩸 Izmeri ponovo šećer', body: `Prošlo je 15 min od merenja ${f1(r.v)} mmol/l (${r.t}). Izmeri i upiši — ako je i dalje nizak, ponovi postupak za hipoglikemiju.`, tag: 'hypo-recheck', kind: 'reminder' },
+        { urgency: 'high', critical: true });
+      done.push('hre ' + r.key);
+    }
+    if (now.min >= base + 30 && now.min < base + 120 && await once(`hra:${r.key}`)) {
+      const title = `⚠️ ${who}: nema kontrolnog merenja posle hipoglikemije`;
+      const body = `Poslednje merenje ${f1(r.v)} mmol/l u ${r.t}, posle toga nije upisano novo. Javite mu se.`;
+      await deliver(members.filter(m => m.role !== 'unos' && pref(m, 'alarms')), { title, body, tag: 'hypo-check', kind: 'alarm' }, { urgency: 'high', critical: true });
+      await log(null, 'alarm', title, body, { date: r.date, level: 'hipo-kontrola' });
+      done.push('hra ' + r.key);
+    }
+  }
+  // večernji sažetak za porodicu u 21 h
+  if (now.min >= SUMMARY_AT && now.min < SUMMARY_AT + 20 && await once(`sum:${now.date}`)) {
+    const vals = readingsOf(day, now.date, 0, absOf).map(r => r.v);
+    const n = vals.length;
+    const due = doses.filter(d => { const T = toMin(d.time); return T !== null && T <= now.min; });
+    const given = due.filter(d => num(day.ins?.[d.id]?.v) !== null);
+    const missing = due.filter(d => !given.includes(d)).map(d => (d.meal || d.label).toLowerCase());
+    const hypo = vals.filter(v => v < 3.5).length;
+    const ket = day.misc?.ketoni?.v;
+    const title = n ? `📊 ${who} danas: ${n} ${plural(n, 'merenje', 'merenja')}, prosek ${f1(vals.reduce((a, v) => a + v, 0) / n)}` : `📊 ${who} danas: nema upisanih merenja`;
+    const parts: string[] = [];
+    if (due.length) parts.push(`doze ${given.length}/${due.length}${missing.length ? ` (nije upisano: ${missing.join(', ')})` : ''}`);
+    if (n) parts.push(`najniža ${f1(Math.min(...vals))} · najviša ${f1(Math.max(...vals))}`);
+    if (hypo) parts.push(`hipoglikemija ${hypo}×`);
+    if (ket && ket !== 'neg') parts.push(`ketoni ${KET[ket] || ket}`);
+    const body = parts.join(' · ') || 'Bez podataka za danas.';
+    await deliver(members.filter(m => pref(m, 'summary')), { title, body, tag: `sum-${now.date}`, kind: 'summary' });
+    await log(null, 'summary', title, body, { date: now.date });
+    done.push('sum');
+  }
+  // kraj tihih sati: jedno zbirno obaveštenje za sve što je čekalo
+  for (const m of members) {
+    const q = m.prefs && m.prefs.quiet;
+    const end = q && q.on ? toMin(q.to) : null;
+    if (end === null || now.min < end || now.min >= end + 30 || inQuiet(m, now.min)) continue;
+    if (!await once(`qd:${now.date}:${m.id}`)) continue;
+    const rows: { title: string }[] = await db(`push_held?member_id=eq.${m.id}&select=title&order=id.asc`);
+    if (!rows.length) continue;
+    await db(`push_held?member_id=eq.${m.id}`, { method: 'DELETE' });
+    const n = rows.length;
+    await deliver([m], { title: `🌅 Tokom tihih sati: ${n} ${plural(n, 'obaveštenje', 'obaveštenja')}`, body: rows.slice(0, 3).map(x => x.title).join(' · ') + (n > 3 ? ` · i još ${n - 3}` : ''), tag: 'digest', kind: 'digest' }, { critical: true });
+    done.push('digest ' + m.name);
+  }
   // jednom dnevno: čišćenje
   if (now.min >= 180 && now.min < 185 && await once(`clean:${now.date}`)) {
     await db(`sent_log?at=lt.${new Date(Date.now() - 4 * 86400000).toISOString()}`, { method: 'DELETE' });
     await db(`activity?at=lt.${new Date(Date.now() - 90 * 86400000).toISOString()}`, { method: 'DELETE' });
+    await db(`push_held?at=lt.${new Date(Date.now() - 2 * 86400000).toISOString()}`, { method: 'DELETE' });
   }
   return { at: now.hm, done };
 }
@@ -241,7 +335,7 @@ async function onNudge(me: Member, b: { text?: string }) {
   return r;
 }
 async function onTest(me: Member) {
-  return await deliver([me], { title: '✅ Beta obaveštenja rade', body: `Probno obaveštenje za ${me.name} — ${local().hm}.`, tag: 'test', kind: 'test' }, { urgency: 'high' });
+  return await deliver([me], { title: '✅ Beta obaveštenja rade', body: `Probno obaveštenje za ${me.name} — ${local().hm}.`, tag: 'test', kind: 'test' }, { urgency: 'high', critical: true });
 }
 
 Deno.serve(async (req: Request) => {

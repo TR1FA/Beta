@@ -39,6 +39,7 @@ const therapy = { doses: [
 const days: Record<string, unknown> = {};
 const sent = new Set<string>();
 const activity: Record<string, unknown>[] = [];
+const held: Record<string, unknown>[] = [];
 const inbox: { to: string; msg: Record<string, string>; vapid: string }[] = [];
 
 async function decrypt(to: string, body: Uint8Array) {
@@ -76,7 +77,17 @@ const mock = Deno.serve({ port: 54329, hostname: '127.0.0.1', onListen() {} }, a
     if (req.method === 'GET') { const ids = /in\.\(([^)]*)\)/.exec(decodeURIComponent(q))?.[1].split(',') || []; return J(subs.filter(s => ids.includes(s.member_id as string))); }
     return new Response(null, { status: 204 });
   }
-  if (table === 'activity') { activity.push(await req.json()); return new Response(null, { status: 201 }); }
+  if (table === 'activity') {
+    if (req.method !== 'POST') return new Response(null, { status: 204 });
+    activity.push(await req.json()); return new Response(null, { status: 201 });
+  }
+  if (table === 'push_held') {
+    const mid = /member_id=eq\.([\w-]+)/.exec(q)?.[1];
+    if (req.method === 'POST') { held.push(...(await req.json())); return new Response(null, { status: 201 }); }
+    if (req.method === 'GET') return J(held.filter(h => h.member_id === mid));
+    if (req.method === 'DELETE' && mid) { for (let i = held.length - 1; i >= 0; i--) if (held[i].member_id === mid) held.splice(i, 1); }
+    return new Response(null, { status: 204 });
+  }
   if (table === 'sent_log') {
     if (req.method !== 'POST') return new Response(null, { status: 204 });
     const { key } = await req.json();
@@ -138,6 +149,72 @@ ok(!got.some(x => x.to === 'p2'), 'tata ne dobija');
 r = await call({ type: 'test' }, { Authorization: 'Bearer tok-a1' });
 got = take();
 ok(got.length === 1 && got[0].to === 'a1', 'probno samo meni');
+
+// ---- od ovde sat je zadat (BETA_TEST_NOW, UTC); 15. jun = letnje vreme, Beograd = UTC+2
+const at = (iso: string) => Deno.env.set('BETA_TEST_NOW', iso);
+const ms = (iso: string) => Date.parse(iso);
+therapy.doses.length = 0;
+
+console.log('7) kontrola posle hipoglikemije');
+days['2026-06-15'] = { bg: { naste: { v: 3.1, t: '09:40', u: ms('2026-06-15T07:41:00Z') } } };
+at('2026-06-15T07:50:00Z'); // 09:50 — još rano
+r = await call({ type: 'tick' }, S);
+ok(take().length === 0, '10 min posle: još ništa');
+at('2026-06-15T07:57:00Z'); // 09:57
+r = await call({ type: 'tick' }, S);
+got = take();
+ok(got.some(x => x.to === 'u1' && /Izmeri ponovo/.test(x.msg.title)), 'pacijent: „Izmeri ponovo" posle 15 min');
+ok(!got.some(x => x.to === 'p1'), 'mama još ne dobija ništa');
+at('2026-06-15T08:12:00Z'); // 10:12
+r = await call({ type: 'tick' }, S);
+got = take();
+ok(got.some(x => x.to === 'p1' && /nema kontrolnog merenja/.test(x.msg.title)), 'mama: „nema kontrolnog merenja" posle 30 min');
+ok(got.some(x => x.to === 'a1') && !got.some(x => x.to === 'u1') && !got.some(x => x.to === 'p2'), 'admin da, pacijent ne, tata (alarmi isključeni) ne');
+ok(activity.some(a => (a.data as { level?: string } | null)?.level === 'hipo-kontrola'), 'upisano u aktivnost');
+r = await call({ type: 'tick' }, S);
+ok(take().length === 0, 'ne ponavlja se');
+days['2026-06-16'] = { bg: { naste: { v: 3.0, t: '09:40', u: ms('2026-06-16T07:40:00Z') }, posleDor: { v: 5.6, t: '09:55', u: ms('2026-06-16T07:55:00Z') } } };
+at('2026-06-16T08:15:00Z');
+r = await call({ type: 'tick' }, S);
+ok(!take().some(x => /Izmeri ponovo|kontrolnog/.test(x.msg.title)), 'ponovo izmereno → bez upozorenja');
+
+console.log('8) večernji sažetak u 21 h');
+therapy.doses.push(
+  { id: 'dor', slot: 'naste', time: '07:00', insulin: 'Actrapid FlexPen', dose: 15, meal: 'Doručak', label: 'Pre doručka', kind: 'kratko' },
+  { id: 'ruc', slot: 'preRuc', time: '13:00', insulin: 'Actrapid FlexPen', dose: 12, meal: 'Ručak', label: 'Pre ručka', kind: 'kratko' },
+  { id: 'noc', slot: 'predSpav', time: '22:00', insulin: 'Tresiba', dose: 20, meal: undefined as unknown as string, label: 'Pred spavanje', kind: 'bazalni' });
+days['2026-06-15'] = { bg: { naste: { v: 3.1, t: '09:40', u: ms('2026-06-15T07:41:00Z') }, posleDor: { v: 9.4, t: '11:00' }, preVec: { v: 7.2, t: '18:50' } }, ins: { dor: { v: 15 } }, misc: { ketoni: { v: 'trag' } } };
+at('2026-06-15T19:03:00Z'); // 21:03
+r = await call({ type: 'tick' }, S);
+got = take().filter(x => /danas/.test(x.msg.title));
+const sum = got.find(x => x.to === 'p1');
+ok(!!sum && /3 merenja, prosek 6,6/.test(sum.msg.title), 'mama: ' + (sum?.msg.title || '-'));
+ok(!!sum && /doze 1\/2 \(nije upisano: ručak\)/.test(sum.msg.body) && /najniža 3,1/.test(sum.msg.body) && /hipoglikemija 1×/.test(sum.msg.body) && /ketoni u tragu/.test(sum.msg.body), 'telo: ' + (sum?.msg.body || '-'));
+ok(got.some(x => x.to === 'p2') && got.some(x => x.to === 'a1') && !got.some(x => x.to === 'u1'), 'tata i admin da, pacijent ne');
+r = await call({ type: 'tick' }, S);
+ok(!take().some(x => /danas/.test(x.msg.title)), 'sažetak samo jednom');
+therapy.doses.length = 0;
+
+console.log('9) tihi sati (mama 22–07)');
+(M[1].prefs as Record<string, unknown>).quiet = { on: true, from: '22:00', to: '07:00' };
+at('2026-06-17T21:30:00Z'); // 23:30
+r = await call({ type: 'day', date: '2026-06-17', by: 'u1', old: null, new: { bg: { posleVec: { v: 15.2, t: '23:25' } } } }, S);
+got = take();
+ok(!got.some(x => x.to === 'p1') && got.some(x => x.to === 'a1'), 'visok šećer: mama u tihim satima ne dobija, admin dobija');
+ok(held.some(h => h.member_id === 'p1'), 'sačuvano za jutro');
+r = await call({ type: 'day', date: '2026-06-17', by: 'u1', old: { bg: { posleVec: { v: 15.2 } } }, new: { bg: { posleVec: { v: 15.2 }, predSpav: { v: 3.0, t: '23:29' } } } }, S);
+ok(take().some(x => x.to === 'p1' && /hipoglikemija/.test(x.msg.title)), 'hipoglikemija stiže i u tihim satima');
+r = await call({ type: 'nudge', text: 'Laku noć' }, { Authorization: 'Bearer tok-a1' });
+take();
+at('2026-06-18T05:04:00Z'); // 07:04
+r = await call({ type: 'tick' }, S);
+got = take();
+const dg = got.find(x => x.to === 'p1' && /Tokom tihih sati/.test(x.msg.title));
+ok(!!dg && /1 obaveštenje/.test(dg.msg.title) && /visok šećer 15,2/.test(dg.msg.body), 'jutarnji zbir: ' + (dg ? dg.msg.title + ' — ' + dg.msg.body : '-'));
+ok(!held.some(h => h.member_id === 'p1'), 'sačuvano je obrisano posle slanja');
+r = await call({ type: 'test' }, { Authorization: 'Bearer tok-p1' });
+ok(take().some(x => x.to === 'p1'), 'probno obaveštenje uvek stiže');
+Deno.env.delete('BETA_TEST_NOW');
 
 console.log(fails ? `\n${fails} GREŠAKA` : '\nSVE PROŠLO');
 await mock.shutdown();

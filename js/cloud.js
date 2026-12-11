@@ -198,11 +198,16 @@ export async function savePrefs(prefs) {
   me.prefs = prefs; localStorage.setItem(ME_KEY, JSON.stringify({ me, members }));
 }
 export const PREF_DEF = {
-  unos: { reminders: true, alarms: false, missed: false, every: false },
-  prati: { reminders: false, alarms: true, missed: true, every: false },
-  admin: { reminders: true, alarms: true, missed: true, every: true },
+  unos: { reminders: true, alarms: false, missed: false, every: false, summary: false },
+  prati: { reminders: false, alarms: true, missed: true, every: false, summary: true },
+  admin: { reminders: true, alarms: true, missed: true, every: true, summary: true },
 };
-export function prefs() { return { ...(PREF_DEF[me && me.role] || {}), ...((me && me.prefs) || {}) }; }
+export const QUIET_DEF = { on: false, from: '23:00', to: '07:00' };
+export function prefs() {
+  const p = { ...(PREF_DEF[me && me.role] || {}), ...((me && me.prefs) || {}) };
+  p.quiet = { ...QUIET_DEF, ...(p.quiet || {}) };
+  return p;
+}
 
 // ---------------------------------------------------------------- push
 const unb64u = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };

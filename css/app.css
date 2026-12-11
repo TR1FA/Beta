@@ -720,3 +720,10 @@ table.simple td.r, table.simple th.r { text-align: right; font-variant-numeric: 
 .dtag.st-warn { background: var(--st-warn-bg); color: var(--st-warn-ink); }
 .dtag.st-serious { background: var(--st-serious-bg); color: var(--st-serious-ink); }
 .dtag.st-crit { background: var(--st-crit-bg); color: var(--st-crit-ink); }
+
+/* tihi sati */
+.quiet { border-top: 1px solid var(--line); margin-top: 2px; }
+.quiet .setting { border-bottom: 0; }
+.quiet .setting .tx b svg.ic-inline { color: var(--accent); margin-right: 4px; }
+.quiet-times { padding: 0 0 6px; }
+.quiet-times[hidden] { display: none; }

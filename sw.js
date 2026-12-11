@@ -1,5 +1,5 @@
 // Keš za rad bez interneta. Kod svake izmene aplikacije povećaj verziju.
-var CACHE = 'beta-v5';
+var CACHE = 'beta-v6';
 var ASSETS = [
   './',
   'index.html',
